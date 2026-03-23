@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+
+process.title = "homfy";
+
+import { Command } from "commander";
+import { join, resolve } from "node:path";
+import { getHomfyDir, readSettings } from "../core/settings.js";
+import { serve } from "../server/main.js";
+import { setColorEnabled } from "./color.js";
+import {
+  get,
+  plugins,
+  rename,
+  run,
+  set,
+  watch,
+  type ClientOptions,
+  type GetOptions,
+  type WatchOptions,
+} from "./commands.js";
+import { install, uninstall, update } from "./install.js";
+
+const DEFAULT_HOST = "localhost";
+const DEFAULT_PORT = 7331;
+
+const program = new Command();
+
+program
+  .name("homfy")
+  .description("An open source platform for managing home objects")
+  .version("0.1.0")
+  .option("-H, --home <dir>", "Home directory (plugins/, objects/, settings.json)")
+  .option("--host <host>", "Server host")
+  .option("--port <port>", "Server port", String)
+  .option("--json", "Output as JSON")
+  .option("--no-color", "Disable colored output");
+
+// Disable colors early, before any command runs
+program.hook("preAction", () => {
+  const opts = program.opts();
+  if (!opts.color) setColorEnabled(false);
+});
+
+const resolveHome = (): string => {
+  const opts = program.opts();
+  return opts.home ? resolve(opts.home) : getHomfyDir();
+};
+
+const resolveClientOpts = async (): Promise<ClientOptions> => {
+  const opts = program.opts();
+  const settings = await readSettings(resolveHome());
+  return {
+    host: opts.host ?? settings.server.host ?? DEFAULT_HOST,
+    port: opts.port ? Number(opts.port) : (settings.server.port ?? DEFAULT_PORT),
+    json: opts.json ?? false,
+  };
+};
+
+program
+  .command("serve")
+  .description("Start the Homfy server")
+  .action(async () => {
+    await serve({ home: resolveHome() });
+  });
+
+program
+  .command("get [filter]")
+  .description("Get object properties and actions (optional filter)")
+  .option("-a, --actions", "Show actions only")
+  .option("-c, --config", "Show config properties only")
+  .option("-s, --state", "Show state properties only")
+  .action(
+    async (
+      filter: string | undefined,
+      cmdOpts: { actions?: boolean; config?: boolean; state?: boolean },
+    ) => {
+      const getOpts: GetOptions = {
+        actions: cmdOpts.actions,
+        config: cmdOpts.config,
+        state: cmdOpts.state,
+      };
+      await get(await resolveClientOpts(), filter, getOpts);
+    },
+  );
+
+program
+  .command("set <filter> <value>")
+  .description("Set property value(s) matching a filter (supports wildcards and =value filter)")
+  .action(async (filter: string, value: string) => {
+    await set(await resolveClientOpts(), filter, value);
+  });
+
+program
+  .command("run <action> [args...]")
+  .description("Run an action (e.g. homfy run livingRoomLight.toggle)")
+  .action(async (name: string, args: string[]) => {
+    await run(await resolveClientOpts(), name, args);
+  });
+
+program
+  .command("plugins")
+  .description("List loaded plugins and their status")
+  .action(async () => {
+    await plugins(await resolveClientOpts());
+  });
+
+program
+  .command("watch [filter]")
+  .description("Watch property changes in real-time (optional filter, press Esc or Ctrl-C to stop)")
+  .option("-t, --timestamp", "Show timestamps")
+  .action(async (filter: string | undefined, cmdOpts: { timestamp?: boolean }) => {
+    const watchOpts: WatchOptions = { timestamp: cmdOpts.timestamp };
+    await watch(await resolveClientOpts(), filter, watchOpts);
+  });
+
+const objectCmd = program.command("object").description("Object management commands");
+
+objectCmd
+  .command("rename <oldName> <newName>")
+  .description("Rename an object (e.g. homfy object rename livingRoom kitchen)")
+  .action(async (oldName: string, newName: string) => {
+    await rename(await resolveClientOpts(), oldName, newName);
+  });
+
+program
+  .command("install <source>")
+  .description("Install a plugin from npm or git")
+  .option("-f, --force", "Overwrite existing plugin")
+  .option("-n, --name <name>", "Override plugin directory name")
+  .action(async (source: string, cmdOpts: { force?: boolean; name?: string }) => {
+    const home = resolveHome();
+    const pluginDir = join(home, "plugins");
+    const opts = program.opts();
+    await install(pluginDir, source, {
+      force: cmdOpts.force,
+      name: cmdOpts.name,
+      json: opts.json ?? false,
+    });
+  });
+
+program
+  .command("uninstall <name>")
+  .description("Remove an installed plugin")
+  .action(async (name: string) => {
+    const home = resolveHome();
+    const pluginDir = join(home, "plugins");
+    const opts = program.opts();
+    await uninstall(pluginDir, name, { json: opts.json ?? false });
+  });
+
+program
+  .command("update [name]")
+  .description("Update installed plugin(s) — updates all if no name given")
+  .action(async (name?: string) => {
+    const home = resolveHome();
+    const pluginDir = join(home, "plugins");
+    const opts = program.opts();
+    await update(pluginDir, name, { json: opts.json ?? false });
+  });
+
+program.parseAsync().catch((err) => {
+  if (program.opts().json) {
+    console.log(JSON.stringify({ error: err.message }));
+  } else {
+    console.error(err.message);
+  }
+  process.exit(1);
+});

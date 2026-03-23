@@ -1,0 +1,53 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export interface Settings {
+  server: { host: string; port: number };
+  logLevel: string;
+}
+
+const DEFAULT_SETTINGS: Settings = {
+  server: { host: "127.0.0.1", port: 7331 },
+  logLevel: "info",
+};
+
+export const getHomfyDir = (): string => process.env.HOMFY_HOME ?? join(homedir(), ".homfy");
+
+export const ensureDirs = async (baseDir: string): Promise<void> => {
+  await mkdir(join(baseDir, "plugins"), { recursive: true });
+  await mkdir(join(baseDir, "scripts"), { recursive: true });
+  await mkdir(join(baseDir, "config"), { recursive: true });
+};
+
+const mergeSettings = (overrides: Record<string, unknown>): Settings => ({
+  ...DEFAULT_SETTINGS,
+  ...overrides,
+  server: {
+    ...DEFAULT_SETTINGS.server,
+    ...(overrides.server as Record<string, unknown> | undefined),
+  },
+});
+
+export const loadSettings = async (baseDir: string): Promise<Settings> => {
+  const settingsPath = join(baseDir, "settings.json");
+  try {
+    const raw = await readFile(settingsPath, "utf-8");
+    return mergeSettings(JSON.parse(raw));
+  } catch {
+    // Write defaults
+    await writeFile(settingsPath, JSON.stringify(DEFAULT_SETTINGS, null, 2) + "\n");
+    return { ...DEFAULT_SETTINGS };
+  }
+};
+
+/** Read-only version — returns defaults if settings.json doesn't exist. */
+export const readSettings = async (baseDir: string): Promise<Settings> => {
+  const settingsPath = join(baseDir, "settings.json");
+  try {
+    const raw = await readFile(settingsPath, "utf-8");
+    return mergeSettings(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+};

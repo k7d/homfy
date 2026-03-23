@@ -1,0 +1,421 @@
+import { serve, type ServerType } from "@hono/node-server";
+import type { ErrorHandler, MiddlewareHandler } from "hono";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { EventBus, HomfyEvent } from "../core/events.js";
+import { filterProps, matchesFilter } from "../core/filter.js";
+import { isValidName } from "../core/names.js";
+import type { ObjectRegistry } from "../core/registry.js";
+import type { HomfyObject, PropertyType, PropertyValue } from "../core/types.js";
+import type { PluginManager } from "../plugins/plugin-manager.js";
+
+// ── Middleware ───────────────────────────────────────────────
+
+const requestLogger = (): MiddlewareHandler => {
+  return async (c, next) => {
+    const start = Date.now();
+
+    await next();
+
+    const duration = Date.now() - start;
+    const status = c.res.status;
+    const method = c.req.method;
+    const path = c.req.path;
+
+    let level = "INFO ";
+    if (status >= 500) {
+      level = "ERROR";
+    } else if (status >= 400) {
+      level = "WARN ";
+    }
+
+    const now = new Date();
+    const timestamp = now.toISOString().replace("T", " ").replace("Z", "");
+
+    const logLine = `${timestamp} ${level} ${status} ${method} ${path} ${duration}ms`;
+
+    if (status >= 500) {
+      const err = c.get("error");
+      if (err instanceof Error) {
+        console.error(`${logLine} (${err.message})\n`, err);
+      } else {
+        console.error(`${logLine} (${err})`);
+      }
+    } else if (status >= 400) {
+      const err = c.get("error");
+      console.warn(`${logLine} (${err})`);
+    } else {
+      console.log(logLine);
+    }
+  };
+};
+
+const errorHandler = (): ErrorHandler => {
+  return (err, c) => {
+    if (err instanceof HTTPException) {
+      c.set("error", err.message);
+      return c.json({ error: err.message }, err.status);
+    }
+    c.set("error", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  };
+};
+
+// ── Helpers ─────────────────────────────────────────────────
+
+const serializeObject = (o: HomfyObject) => ({
+  pluginId: o.pluginId,
+  objectId: o.objectId,
+  name: o.name,
+  meta: o.meta,
+  properties: Object.fromEntries(o.properties),
+  events: Object.fromEntries(o.events),
+  actions: Object.fromEntries(o.actions),
+});
+
+const coerceValue = (raw: unknown, type: string): unknown => {
+  if (raw === null) return null;
+  switch (type) {
+    case "boolean":
+      if (raw === true || raw === "true") return true;
+      if (raw === false || raw === "false") return false;
+      throw new Error(`Cannot coerce "${raw}" to boolean`);
+    case "integer": {
+      const n = Number(raw);
+      if (!Number.isInteger(n)) throw new Error(`Cannot coerce "${raw}" to integer`);
+      return n;
+    }
+    case "float": {
+      const n = Number(raw);
+      if (Number.isNaN(n)) throw new Error(`Cannot coerce "${raw}" to float`);
+      return n;
+    }
+    case "color": {
+      const s = String(raw).replace(/^#/, "").toLowerCase();
+      if (!/^[0-9a-f]{6}$/.test(s))
+        throw new Error(`Cannot coerce "${raw}" to color (expected 6-digit hex)`);
+      return s;
+    }
+    case "string":
+      return String(raw);
+    default:
+      return raw;
+  }
+};
+
+/** Resolve an object by name. Throws 404 if not found. */
+const resolveObject = (registry: ObjectRegistry, name: string): HomfyObject => {
+  const obj = registry.getObjectByName(name);
+  if (!obj) throw new HTTPException(404, { message: `Object not found: ${name}` });
+  return obj;
+};
+
+// ── Server factory ──────────────────────────────────────────
+
+export interface HomfyServer {
+  listen(host: string, port: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+export const createHttpServer = (
+  registry: ObjectRegistry,
+  pluginManager: PluginManager,
+  eventBus: EventBus,
+): HomfyServer => {
+  const app = new Hono();
+
+  app.onError(errorHandler());
+  app.use(requestLogger());
+
+  // ── system ──────────────────────────────────────────────
+
+  app.post("/api/health-check", (c) => c.json({ status: "ok", uptime: process.uptime() }));
+
+  // ── plugins ─────────────────────────────────────────────
+
+  app.post("/api/plugins.list", (c) => c.json(pluginManager.getPlugins()));
+
+  // ── objects ─────────────────────────────────────────────
+
+  app.post("/api/objects.list", async (c) => {
+    const body = await c.req
+      .json<{ pluginId?: string }>()
+      .catch(() => ({}) as { pluginId?: string });
+    let objects = registry.getAllObjects();
+    if (body.pluginId) {
+      objects = objects.filter((o) => o.pluginId === body.pluginId);
+    }
+    return c.json(objects.map(serializeObject));
+  });
+
+  app.post("/api/objects.get", async (c) => {
+    const { name } = await c.req.json<{ name: string }>();
+    const obj = resolveObject(registry, name);
+    return c.json(serializeObject(obj));
+  });
+
+  app.post("/api/objects.rename", async (c) => {
+    const { oldName, newName } = await c.req.json<{ oldName: string; newName: string }>();
+
+    if (!isValidName(newName)) {
+      throw new HTTPException(400, {
+        message: "Invalid name. Use alphanumeric characters and underscores only.",
+      });
+    }
+
+    try {
+      pluginManager.renameObject(oldName, newName);
+    } catch (e) {
+      throw new HTTPException(400, { message: (e as Error).message });
+    }
+
+    const obj = registry.getObjectByName(newName);
+    return c.json(serializeObject(obj!));
+  });
+
+  // ── props ───────────────────────────────────────────────
+
+  /** Prop entry returned from listings — includes type & writable for config and regular props. */
+  interface PropEntry {
+    objectName: string;
+    name: string;
+    type: PropertyType;
+    writable: boolean;
+    value: unknown;
+    source: "state" | "config";
+  }
+
+  /** Collect all properties (plugin-defined + config) across all objects. */
+  const listAllProps = (): PropEntry[] => {
+    const result: PropEntry[] = [];
+    for (const o of registry.getAllObjects()) {
+      // Plugin-defined properties
+      const pluginPropNames = new Set<string>();
+      for (const p of o.properties.values()) {
+        pluginPropNames.add(p.name);
+        result.push({
+          objectName: o.name,
+          name: p.name,
+          type: p.type,
+          writable: p.writable,
+          value: p.value,
+          source: p.name.startsWith("config.") ? "config" : "state",
+        });
+      }
+      // Config properties (flattened from JSON file), skipping any already defined by the plugin
+      for (const cp of pluginManager.getConfigProperties(o.pluginId, o.objectId)) {
+        if (!pluginPropNames.has(cp.name)) {
+          result.push({
+            objectName: o.name,
+            name: cp.name,
+            type: cp.type,
+            writable: cp.writable,
+            value: cp.value,
+            source: "config",
+          });
+        }
+      }
+    }
+    return result;
+  };
+
+  app.post("/api/props.get", async (c) => {
+    const { filter } = await c.req
+      .json<{ filter?: string }>()
+      .catch(() => ({}) as { filter?: string });
+    const allProps = listAllProps();
+    const result = filter ? filterProps(allProps, filter) : allProps;
+    return c.json(result);
+  });
+
+  app.post("/api/props.set", async (c) => {
+    const { filter, value: rawValue } = await c.req.json<{
+      filter: string;
+      value: unknown;
+    }>();
+
+    const allProps = listAllProps();
+    const matched = filterProps(allProps, filter);
+
+    if (matched.length === 0) {
+      throw new HTTPException(404, { message: `No properties match filter: ${filter}` });
+    }
+
+    const results: Array<{ objectName: string; name: string; value: unknown }> = [];
+    for (const p of matched) {
+      if (!p.writable)
+        throw new HTTPException(403, {
+          message: `Property is read-only: ${p.objectName}.${p.name}`,
+        });
+
+      const obj = resolveObject(registry, p.objectName);
+
+      let value: unknown;
+      try {
+        value = coerceValue(rawValue, p.type);
+      } catch (e) {
+        throw new HTTPException(400, {
+          message: `${p.objectName}.${p.name}: ${(e as Error).message}`,
+        });
+      }
+
+      try {
+        pluginManager.requestSetProperty(
+          obj.pluginId,
+          obj.objectId,
+          p.name,
+          value as PropertyValue,
+        );
+      } catch (e) {
+        throw new HTTPException(503, { message: (e as Error).message });
+      }
+
+      results.push({ objectName: p.objectName, name: p.name, value });
+    }
+
+    return c.json(results);
+  });
+
+  // ── actions ──────────────────────────────────────────────
+
+  /** List all available actions, optionally filtered. */
+  app.post("/api/actions.list", async (c) => {
+    const { filter } = await c.req
+      .json<{ filter?: string }>()
+      .catch(() => ({}) as { filter?: string });
+    const result: Array<{ objectName: string; name: string; params: string[] }> = [];
+    for (const o of registry.getAllObjects()) {
+      for (const [name, def] of o.actions) {
+        const fullPath = `${o.name}.${name}`;
+        if (!filter || matchesFilter(fullPath, filter)) {
+          result.push({ objectName: o.name, name, params: def.params });
+        }
+      }
+    }
+    return c.json(result);
+  });
+
+  /** Invoke an action on an object. */
+  app.post("/api/actions.run", async (c) => {
+    const { name, args } = await c.req.json<{ name: string; args?: unknown[] }>();
+
+    if (!name || !name.includes(".")) {
+      throw new HTTPException(400, { message: "Expected name as objectName.actionName" });
+    }
+
+    const dotIdx = name.indexOf(".");
+    const objectName = name.slice(0, dotIdx);
+    const actionName = name.slice(dotIdx + 1);
+
+    const obj = resolveObject(registry, objectName);
+
+    if (!obj.actions.has(actionName)) {
+      throw new HTTPException(404, { message: `Action not found: ${name}` });
+    }
+
+    try {
+      const result = await pluginManager.invokeAction(
+        obj.pluginId,
+        obj.objectId,
+        actionName,
+        args ?? [],
+      );
+      return c.json({ result: result ?? null });
+    } catch (e) {
+      throw new HTTPException(500, { message: (e as Error).message });
+    }
+  });
+
+  // ── events (SSE) ────────────────────────────────────────
+
+  app.post("/api/props.watch", async (c) => {
+    const { filter } = await c.req
+      .json<{ filter?: string }>()
+      .catch(() => ({}) as { filter?: string });
+
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+
+    const write = (data: string) => writer.write(encoder.encode(data)).catch(() => {});
+
+    const listener = (event: HomfyEvent) => {
+      if (filter) {
+        const fullPath =
+          event.type === "object_event"
+            ? `${event.objectName}.${event.event}`
+            : `${event.objectName}.${event.property}`;
+        if (!matchesFilter(fullPath, filter)) return;
+      }
+      write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+
+    // Attach listener first to avoid missing events during snapshot
+    eventBus.on(listener);
+
+    // Send current values of matching properties as initial snapshot
+    const allProps = listAllProps();
+    const matchedProps = filter ? filterProps(allProps, filter) : allProps;
+    const now = new Date().toISOString();
+    for (const p of matchedProps) {
+      const obj = registry.getObjectByName(p.objectName);
+      const event: HomfyEvent = {
+        type: "property_current",
+        objectName: p.objectName,
+        pluginId: obj?.pluginId ?? "",
+        objectId: obj?.objectId ?? "",
+        property: p.name,
+        value: p.value as PropertyValue,
+        timestamp: now,
+      };
+      write(`data: ${JSON.stringify(event)}\n\n`);
+    }
+
+    // Send keepalive comment every 30s to detect dead connections
+    const keepalive = setInterval(() => write(": keepalive\n\n"), 30_000);
+
+    // Clean up when the client disconnects
+    c.req.raw.signal.addEventListener("abort", () => {
+      eventBus.off(listener);
+      clearInterval(keepalive);
+      writer.close().catch(() => {});
+    });
+
+    return new Response(readable, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      },
+    });
+  });
+
+  let serverInstance: ServerType | null = null;
+
+  return {
+    listen(host: string, port: number) {
+      return new Promise<void>((resolve) => {
+        serverInstance = serve(
+          {
+            fetch: app.fetch,
+            hostname: host,
+            port,
+          },
+          () => {
+            console.log(`Homfy server listening on http://${host}:${port}`);
+            resolve();
+          },
+        );
+      });
+    },
+    close() {
+      return new Promise<void>((resolve, reject) => {
+        if (!serverInstance) return resolve();
+        // Force-close all active connections (keep-alive, SSE, etc.)
+        // so server.close() resolves immediately instead of waiting for drain.
+        (serverInstance as unknown as { closeAllConnections(): void }).closeAllConnections();
+        serverInstance.close((err) => (err ? reject(err) : resolve()));
+      });
+    },
+  };
+};

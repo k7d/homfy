@@ -1,0 +1,48 @@
+{
+  "name": "homfy",
+  "version": "0.1.0",
+  "description": "Scriptable home automation server with fully typed object scheme",
+  "keywords": [
+    "home-automation",
+    "iot",
+    "smart-home"
+  ],
+  "license": "MIT",
+  "bin": {
+    "homfy": "./dist/cli/main.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "examples",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "clean": "shx rm -rf dist",
+    "build": "tsgo  && shx chmod +x dist/cli/main.js",
+    "dev": "tsgo --watch --preserveWatchOutput",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.9",
+    "commander": "^13.1.0",
+    "hono": "^4.12.3",
+    "jiti": "^2.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.5",
+    "@typescript/native-preview": "^7.0.0-dev.20260305.1",
+    "shx": "^0.4.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

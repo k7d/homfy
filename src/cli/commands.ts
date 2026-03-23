@@ -1,0 +1,366 @@
+import type { HomfyEvent } from "../core/events.js";
+import type { PropertyValue } from "../core/types.js";
+import { black, blue, gray, green, lightGray, orange, purple, red } from "./color.js";
+
+// ── HTTP client for CLI → Server communication ──────────────
+
+export interface ClientOptions {
+  host: string;
+  port: number;
+  json: boolean;
+}
+
+const rpc = async (
+  opts: ClientOptions,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> => {
+  const url = `http://${opts.host}:${opts.port}/api/${method}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+  } catch {
+    throw new Error(`Cannot connect to Homfy server at ${opts.host}:${opts.port}. Is it running?`);
+  }
+
+  let data: unknown;
+  const body = await res.text();
+  try {
+    data = JSON.parse(body);
+  } catch {
+    throw new Error(`Unexpected error: ${body}`);
+  }
+
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+  }
+  return data;
+};
+
+// ── Formatters ──────────────────────────────────────────────
+
+const formatValue = (value: unknown, readOnly = false): string => {
+  if (value === null || value === undefined) return lightGray("unknown");
+  if (readOnly) return gray(String(value));
+  if (typeof value === "boolean") return value ? green("true") : red("false");
+  if (typeof value === "number") return blue(String(value));
+  return purple(String(value));
+};
+
+// ── Commands ────────────────────────────────────────────────
+
+export interface GetOptions {
+  actions?: boolean;
+  config?: boolean;
+  state?: boolean;
+}
+
+export const get = async (opts: ClientOptions, filter?: string, getOpts: GetOptions = {}) => {
+  const showActions = getOpts.actions ?? false;
+  const showConfig = getOpts.config ?? false;
+  const showState = getOpts.state ?? false;
+  const showAll = !showActions && !showConfig && !showState;
+
+  // Fetch props and actions in parallel (skip calls we don't need)
+  const needProps = showAll || showState || showConfig;
+  const needActions = showAll || showActions;
+
+  const [propsRaw, actionsRaw] = await Promise.all([
+    needProps
+      ? (rpc(opts, "props.get", filter ? { filter } : {}) as Promise<
+          Array<{
+            objectName: string;
+            name: string;
+            writable: boolean;
+            value: unknown;
+            source: "state" | "config";
+          }>
+        >)
+      : Promise.resolve([]),
+    needActions
+      ? (rpc(opts, "actions.list", filter ? { filter } : {}) as Promise<
+          Array<{
+            objectName: string;
+            name: string;
+            params: string[];
+          }>
+        >)
+      : Promise.resolve([]),
+  ]);
+
+  // Filter props by source
+  const props = propsRaw.filter((p) => {
+    if (showAll) return true;
+    if (showState && p.source === "state") return true;
+    if (showConfig && p.source === "config") return true;
+    return false;
+  });
+
+  type Entry =
+    | {
+        kind: "prop";
+        objectName: string;
+        name: string;
+        writable: boolean;
+        value: unknown;
+        source: string;
+      }
+    | { kind: "action"; objectName: string; name: string; params: string[] };
+
+  const entries: Entry[] = [];
+  for (const p of props) entries.push({ kind: "prop", ...p });
+  for (const a of actionsRaw) entries.push({ kind: "action", ...a });
+
+  // Sort by objectName.name for consistent output
+  entries.sort((a, b) => {
+    const pa = `${a.objectName}.${a.name}`;
+    const pb = `${b.objectName}.${b.name}`;
+    return pa.localeCompare(pb);
+  });
+
+  if (entries.length === 0) {
+    if (opts.json) console.log("[]");
+    process.exitCode = 1;
+    return;
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify(entries));
+    return;
+  }
+
+  for (const e of entries) {
+    if (e.kind === "action") {
+      const args = orange(`(${e.params.join(", ")})`);
+      console.log(`${black(`${e.objectName}.${e.name}`)}${args}`);
+    } else {
+      const ro = e.writable === false;
+      console.log(`${black(`${e.objectName}.${e.name}`)}: ${formatValue(e.value, ro)}`);
+    }
+  }
+};
+
+export const set = async (opts: ClientOptions, filter: string, rawValue: string) => {
+  // Try to parse as JSON first (for booleans/numbers), otherwise treat as string
+  let value: PropertyValue;
+  try {
+    value = JSON.parse(rawValue);
+  } catch {
+    value = rawValue;
+  }
+
+  const results = (await rpc(opts, "props.set", { filter, value })) as Array<{
+    objectName: string;
+    name: string;
+    value: unknown;
+  }>;
+
+  if (results.length === 0) {
+    if (opts.json) console.log("[]");
+    process.exitCode = 1;
+    return;
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify(results));
+    return;
+  }
+
+  for (const p of results) {
+    console.log(`${black(`${p.objectName}.${p.name}`)}: ${formatValue(p.value)}`);
+  }
+};
+
+export const plugins = async (opts: ClientOptions) => {
+  const data = (await rpc(opts, "plugins.list")) as Array<{
+    id: string;
+    path: string;
+    status: string;
+    error?: string;
+  }>;
+
+  if (opts.json) {
+    console.log(JSON.stringify(data));
+    return;
+  }
+
+  if (data.length === 0) {
+    console.log("No plugins loaded");
+    return;
+  }
+
+  console.log("Plugins:\n");
+  for (const p of data) {
+    const errStr = p.error ? ` (${p.error})` : "";
+    console.log(`  ${p.id} [${p.status}]${errStr}`);
+    console.log(`    ${p.path}`);
+  }
+};
+
+export const rename = async (opts: ClientOptions, oldName: string, newName: string) => {
+  await rpc(opts, "objects.rename", { oldName, newName });
+  if (opts.json) {
+    console.log(JSON.stringify({ oldName, newName }));
+    return;
+  }
+  console.log(`Renamed ${oldName} → ${newName}`);
+};
+
+export const run = async (opts: ClientOptions, name: string, rawArgs: string[]) => {
+  // Parse each argument: try JSON first (booleans, numbers), fall back to string
+  const args = rawArgs.map((a) => {
+    try {
+      return JSON.parse(a);
+    } catch {
+      return a;
+    }
+  });
+
+  const data = (await rpc(opts, "actions.run", { name, args })) as { result: unknown };
+
+  if (opts.json) {
+    console.log(JSON.stringify(data.result));
+    return;
+  }
+
+  if (data.result && typeof data.result === "object" && "message" in data.result) {
+    console.log(String((data.result as Record<string, unknown>).message));
+  } else if (data.result != null) {
+    console.log(JSON.stringify(data.result));
+  }
+};
+
+export interface WatchOptions {
+  timestamp?: boolean;
+}
+
+export const watch = async (opts: ClientOptions, filter?: string, watchOpts: WatchOptions = {}) => {
+  const url = `http://${opts.host}:${opts.port}/api/props.watch`;
+  const showTimestamp = watchOpts.timestamp ?? false;
+
+  let aborted = false;
+  let controller = new AbortController();
+
+  // Handle Ctrl-C gracefully
+  const cleanup = () => {
+    aborted = true;
+    controller.abort();
+    process.exit(0);
+  };
+  process.on("SIGINT", cleanup);
+  process.on("SIGTERM", cleanup);
+
+  // Handle Esc key
+  if (process.stdin.isTTY) {
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on("data", (data) => {
+      // Esc = 0x1b, Ctrl-C = 0x03
+      if (data[0] === 0x1b || data[0] === 0x03) {
+        cleanup();
+      }
+    });
+  }
+
+  // Reconnect with exponential backoff: 1s, 2s, 4s, 8s, …, max 30s
+  const MIN_BACKOFF = 1000;
+  const MAX_BACKOFF = 30_000;
+  let backoff = MIN_BACKOFF;
+
+  // eslint-disable-next-line no-unmodified-loop-condition -- modified in cleanup()
+  while (!aborted) {
+    controller = new AbortController();
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(filter ? { filter } : {}),
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      // Connected — reset backoff
+      backoff = MIN_BACKOFF;
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      for await (const chunk of res.body) {
+        buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+
+        // Process complete SSE messages (double newline delimited)
+        let idx: number;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const message = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+
+          // Skip comments (keepalive)
+          if (message.startsWith(":")) continue;
+
+          // Parse "data: ..." lines
+          const dataLine = message.split("\n").find((l) => l.startsWith("data: "));
+          if (!dataLine) continue;
+
+          try {
+            const event = JSON.parse(dataLine.slice(6)) as HomfyEvent;
+            if (opts.json) {
+              console.log(JSON.stringify(event));
+            } else {
+              printEvent(event, showTimestamp);
+            }
+          } catch {
+            // Skip malformed events
+          }
+        }
+      }
+
+      // Stream ended (server closed connection) — reconnect
+    } catch (err) {
+      if (aborted || (err as Error).name === "AbortError") return;
+    }
+
+    if (aborted) return;
+
+    // Wait before reconnecting
+    if (!opts.json) {
+      console.error(`Connection lost, reconnecting in ${(backoff / 1000).toFixed(0)}s...`);
+    }
+    await new Promise((r) => setTimeout(r, backoff));
+    backoff = Math.min(backoff * 2, MAX_BACKOFF);
+  }
+};
+
+const formatTimestamp = (ts: string): string => ts.replace("T", " ").replace("Z", "").slice(0, 23);
+
+const printEvent = (event: HomfyEvent, showTimestamp: boolean) => {
+  const tsPrefix = showTimestamp ? `${formatTimestamp(event.timestamp)} ` : "";
+
+  switch (event.type) {
+    case "property_current": {
+      console.log(
+        `${tsPrefix}${black(`${event.objectName}.${event.property}`)}: ${formatValue(event.value)}`,
+      );
+      break;
+    }
+    case "property_changed": {
+      console.log(
+        `${tsPrefix}${black(`${event.objectName}.${event.property}`)}: ${formatValue(event.oldValue)} → ${formatValue(event.newValue)} (${event.source})`,
+      );
+      break;
+    }
+    case "object_event": {
+      const attrs =
+        Object.keys(event.attributes).length > 0 ? ` ${JSON.stringify(event.attributes)}` : "";
+      console.log(`${tsPrefix}${black(`${event.objectName}.${event.event}`)}${attrs}`);
+      break;
+    }
+  }
+};

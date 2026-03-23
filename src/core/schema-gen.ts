@@ -1,0 +1,257 @@
+/**
+ * Schema code generation — writes TypeScript declaration files that
+ * give scripts full autocomplete for registered objects, properties,
+ * and events.
+ *
+ * Generated files live under `<home>/schema/`:
+ *
+ *   schema/
+ *     <pluginId>.ts   — per-plugin interfaces
+ *     index.ts        — merged Schema interface, runtime default export, re-exports
+ *
+ * Property names that contain dots (e.g. `output0.on`) are expanded
+ * into nested interface members so that IDE access like
+ * `$.myDevice.output0.on` works naturally.
+ *
+ * The `index.ts` default export is a runtime Schema object built from
+ * embedded object metadata using `buildSchema` from "homfy". Scripts
+ * import it as:
+ *
+ *   import $ from "../schema";
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PropertyType } from "./types.js";
+
+// ── Helpers ─────────────────────────────────────────────────
+
+const TS_TYPE_MAP: Record<PropertyType, string> = {
+  boolean: "boolean",
+  integer: "number",
+  float: "number",
+  string: "string",
+  color: "string",
+  blob: "Buffer",
+};
+
+const isSimpleIdent = (s: string): boolean => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(s);
+
+const toPascalCase = (s: string): string => {
+  let result = s
+    .replace(/[^a-zA-Z0-9]+(.)/g, (_, c: string) => c.toUpperCase())
+    .replace(/^[a-z]/, (c) => c.toUpperCase());
+  // Prefix with underscore if it starts with a digit (invalid TS identifier)
+  if (/^\d/.test(result)) result = `_${result}`;
+  return result;
+};
+
+// ── Tree building ───────────────────────────────────────────
+
+interface LeafNode {
+  kind: "property" | "event" | "action";
+  /** Full flat property/event/action name (e.g. "output0.on"). */
+  fullName: string;
+  /** TypeScript type string for PropertyRef generic (e.g. "boolean"). */
+  tsType?: string;
+  /** Whether this is a TimePropertyHandle (clock.time). */
+  isTime?: boolean;
+  /** Whether this is a ColorPropertyHandle (type "color"). */
+  isColor?: boolean;
+}
+
+interface BranchNode {
+  kind: "branch";
+  children: Map<string, TreeNode>;
+}
+
+type TreeNode = LeafNode | BranchNode;
+
+const ensureBranch = (parent: BranchNode, key: string): BranchNode => {
+  const existing = parent.children.get(key);
+  if (existing && existing.kind === "branch") return existing;
+  const branch: BranchNode = { kind: "branch", children: new Map() };
+  parent.children.set(key, branch);
+  return branch;
+};
+
+const insertIntoTree = (root: BranchNode, dottedName: string, leaf: LeafNode): void => {
+  const parts = dottedName.split(".");
+  let current = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    current = ensureBranch(current, parts[i]);
+  }
+  current.children.set(parts[parts.length - 1], leaf);
+};
+
+// ── Code emitter ────────────────────────────────────────────
+
+const emitNode = (node: TreeNode, indent: string): string => {
+  if (node.kind === "property") {
+    if (node.isTime) return "TimePropertyHandle";
+    if (node.isColor) return "ColorPropertyHandle";
+    return `PropertyHandle<${node.tsType ?? "unknown"}>`;
+  }
+  if (node.kind === "event") {
+    return "EventRef";
+  }
+  if (node.kind === "action") {
+    return "ActionHandle";
+  }
+  // Branch → inline object type
+  const branch = node as BranchNode;
+  const lines: string[] = ["{"];
+  for (const [key, child] of branch.children) {
+    const prop = isSimpleIdent(key) ? key : `"${key}"`;
+    lines.push(`${indent}  readonly ${prop}: ${emitNode(child, indent + "  ")};`);
+  }
+  lines.push(`${indent}}`);
+  return lines.join("\n");
+};
+
+// ── Public ──────────────────────────────────────────────────
+
+/** Minimal object description needed for codegen. */
+export interface CodegenObject {
+  pluginId: string;
+  name: string;
+  properties: Map<string, { type: PropertyType }>;
+  events: Map<string, unknown>;
+  actions: Map<string, unknown>;
+}
+
+/**
+ * Generate TypeScript schema files from a list of registered objects.
+ *
+ * @param objects  All registered objects (from `registry.getAllObjects()`)
+ * @param outputDir  Absolute path to the output directory (e.g. `<home>/schema`)
+ */
+export const generateSchemaFiles = (objects: readonly CodegenObject[], outputDir: string): void => {
+  mkdirSync(outputDir, { recursive: true });
+
+  // Group by plugin
+  const byPlugin = new Map<string, CodegenObject[]>();
+  for (const obj of objects) {
+    const list = byPlugin.get(obj.pluginId) ?? [];
+    list.push(obj);
+    byPlugin.set(obj.pluginId, list);
+  }
+
+  const pluginExports: Array<{
+    pluginId: string;
+    entries: Array<{ objectName: string; ifaceName: string }>;
+  }> = [];
+
+  // ── Per-plugin files ────────────────────────────────────
+
+  for (const [pluginId, pluginObjects] of byPlugin) {
+    const entries: Array<{ objectName: string; ifaceName: string }> = [];
+    let needsTimeImport = false;
+    let needsColorImport = false;
+    let needsActionImport = false;
+    const lines: string[] = ["// Auto-generated by Homfy — do not edit manually"];
+
+    for (const obj of pluginObjects) {
+      const ifaceName = `${toPascalCase(obj.name)}Schema`;
+      entries.push({ objectName: obj.name, ifaceName });
+
+      // Build tree
+      const root: BranchNode = { kind: "branch", children: new Map() };
+
+      for (const [propName, prop] of obj.properties) {
+        const isTime = obj.name === "clock" && propName === "time";
+        const isColor = prop.type === "color";
+        if (isTime) needsTimeImport = true;
+        if (isColor) needsColorImport = true;
+        insertIntoTree(root, propName, {
+          kind: "property",
+          fullName: propName,
+          tsType: TS_TYPE_MAP[prop.type] ?? "unknown",
+          isTime,
+          isColor,
+        });
+      }
+      for (const [eventName] of obj.events) {
+        insertIntoTree(root, eventName, { kind: "event", fullName: eventName });
+      }
+      for (const [actionName] of obj.actions) {
+        needsActionImport = true;
+        insertIntoTree(root, actionName, { kind: "action", fullName: actionName });
+      }
+
+      // Emit interface
+      lines.push(`export interface ${ifaceName} ${emitNode(root, "")}`);
+      lines.push("");
+    }
+
+    // Insert import line after header comment
+    const importedTypes = ["PropertyHandle", "EventRef"];
+    if (needsTimeImport) importedTypes.push("TimePropertyHandle");
+    if (needsColorImport) importedTypes.push("ColorPropertyHandle");
+    if (needsActionImport) importedTypes.push("ActionHandle");
+    const importTypes = `import type { ${importedTypes.join(", ")} } from "homfy";`;
+    lines.splice(1, 0, importTypes, "");
+
+    writeFileSync(join(outputDir, `${pluginId}.ts`), lines.join("\n"));
+    pluginExports.push({ pluginId, entries });
+  }
+
+  // ── index.ts ────────────────────────────────────────────
+
+  const idx: string[] = ["// Auto-generated by Homfy — do not edit manually", ""];
+
+  // Import buildSchema for runtime construction
+  idx.push('import { buildSchema } from "homfy";');
+  idx.push("");
+
+  for (const { pluginId, entries } of pluginExports) {
+    const names = entries.map((e) => e.ifaceName).join(", ");
+    idx.push(`import type { ${names} } from "./${pluginId}.js";`);
+  }
+
+  idx.push("");
+  idx.push("export interface Schema {");
+  for (const { entries } of pluginExports) {
+    for (const { objectName, ifaceName } of entries) {
+      const prop = isSimpleIdent(objectName) ? objectName : `"${objectName}"`;
+      idx.push(`  readonly ${prop}: ${ifaceName};`);
+    }
+  }
+  idx.push("}");
+  idx.push("");
+
+  // Re-export per-plugin types
+  for (const { pluginId } of pluginExports) {
+    idx.push(`export type * from "./${pluginId}.js";`);
+  }
+  idx.push("");
+
+  // ── Runtime default export ──────────────────────────────
+
+  idx.push("// Runtime schema object built from embedded metadata");
+  idx.push("const schema = buildSchema({");
+  idx.push("  getAllObjects: () => [");
+
+  for (const obj of objects) {
+    const propEntries = [...obj.properties].map(
+      ([name, p]) => `["${name}", { type: "${p.type}" }]`,
+    );
+    const eventEntries = [...obj.events].map(([name]) => `["${name}", {}]`);
+    const actionEntries = [...obj.actions].map(([name]) => `["${name}", {}]`);
+
+    idx.push("    {");
+    idx.push(`      name: "${obj.name}",`);
+    idx.push(`      properties: new Map([${propEntries.join(", ")}]),`);
+    idx.push(`      events: new Map([${eventEntries.join(", ")}]),`);
+    idx.push(`      actions: new Map([${actionEntries.join(", ")}]),`);
+    idx.push("    },");
+  }
+
+  idx.push("  ],");
+  idx.push("}) as Schema;");
+  idx.push("");
+  idx.push("export default schema;");
+  idx.push("");
+
+  writeFileSync(join(outputDir, "index.ts"), idx.join("\n"));
+};
