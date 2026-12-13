@@ -4,16 +4,25 @@ export type PropertyType = "boolean" | "integer" | "float" | "string" | "color" 
 
 export type PropertyValue = boolean | number | string | Buffer | null;
 
+/**
+ * How history rolls a number up into buckets. `measurement` (the default) keeps a time-weighted mean,
+ * min and max. `total` is for counters that only grow, such as energy meters: buckets keep the increase,
+ * and a drop counts as a reset. `none` keeps raw changes only.
+ */
+export type PropertyStatistics = "measurement" | "total" | "none";
+
 export interface PropertyDef {
   readonly type: PropertyType;
   readonly writable: boolean;
   readonly value?: PropertyValue;
+  readonly statistics?: PropertyStatistics;
 }
 
 export interface Property {
   readonly name: string;
   readonly type: PropertyType;
   readonly writable: boolean;
+  readonly statistics?: PropertyStatistics;
   value: PropertyValue;
 }
 

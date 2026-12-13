@@ -148,6 +148,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         name,
         type: def.type,
         writable: def.writable,
+        ...(def.statistics && { statistics: def.statistics }),
         value,
       });
     },

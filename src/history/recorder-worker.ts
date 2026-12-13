@@ -3,6 +3,7 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { matchesFilter } from "../core/filter.js";
+import type { PropertyStatistics } from "../core/types.js";
 import type { HistoryQuery, HistorySeries, RecorderMessage, RecorderReply } from "./recorder.js";
 
 const { dbPath, rawRetentionDays, fiveMinuteRetentionDays } = workerData as {
@@ -22,6 +23,7 @@ db.exec(`
     property TEXT NOT NULL,
     name TEXT NOT NULL,
     type TEXT NOT NULL,
+    statistics TEXT NOT NULL,
     UNIQUE (plugin_id, object_id, property)
   );
   -- A rowid table, not keyed by (series_id, ts): several changes can share a millisecond, and the
@@ -35,16 +37,28 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS raw_ts ON raw (ts);
 `);
 
+/** Add a column that databases created by an earlier version lack. Returns whether it was added. */
+const addMissingColumn = (table: string, column: string, definition: string) => {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (columns.some((c) => c.name === column)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  return true;
+};
+if (addMissingColumn("series", "statistics", "TEXT NOT NULL DEFAULT 'measurement'")) {
+  db.exec("UPDATE series SET statistics = 'none' WHERE type NOT IN ('integer', 'float', 'boolean')");
+}
+
 const upsertSeries = db.prepare(`
-  INSERT INTO series (plugin_id, object_id, property, name, type) VALUES (?, ?, ?, ?, ?)
-  ON CONFLICT (plugin_id, object_id, property) DO UPDATE SET name = excluded.name, type = excluded.type
+  INSERT INTO series (plugin_id, object_id, property, name, type, statistics) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT (plugin_id, object_id, property)
+  DO UPDATE SET name = excluded.name, type = excluded.type, statistics = excluded.statistics
   RETURNING id
 `);
 const insertRaw = db.prepare("INSERT INTO raw (series_id, ts, value) VALUES (?, ?, ?)");
 const purgeBatch = db.prepare("DELETE FROM raw WHERE rowid IN (SELECT rowid FROM raw WHERE ts < ? LIMIT 5000)");
 
 // Series are keyed by plugin, object and property, so renaming an object keeps its history.
-const seriesCache = new Map<string, { id: number; name: string; type: string }>();
+const seriesCache = new Map<string, { id: number; name: string; type: string; statistics: string }>();
 
 const record = (changes: Extract<RecorderMessage, { kind: "changes" }>["changes"]) => {
   db.exec("BEGIN");
@@ -52,9 +66,11 @@ const record = (changes: Extract<RecorderMessage, { kind: "changes" }>["changes"
     for (const c of changes) {
       const key = `${c.pluginId}\0${c.objectId}\0${c.property}`;
       let series = seriesCache.get(key);
-      if (!series || series.name !== c.name || series.type !== c.type) {
-        const row = upsertSeries.get(c.pluginId, c.objectId, c.property, c.name, c.type) as { id: number };
-        series = { id: row.id, name: c.name, type: c.type };
+      if (!series || series.name !== c.name || series.type !== c.type || series.statistics !== c.statistics) {
+        const row = upsertSeries.get(c.pluginId, c.objectId, c.property, c.name, c.type, c.statistics) as {
+          id: number;
+        };
+        series = { id: row.id, name: c.name, type: c.type, statistics: c.statistics };
         seriesCache.set(key, series);
       }
       insertRaw.run(series.id, c.ts, typeof c.value === "boolean" ? Number(c.value) : c.value);
@@ -70,8 +86,8 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 // Leave a margin past each bucket's end for the recorder's 1-second batches to arrive.
 const CLOSE_DELAY = 10_000;
-// Only numbers and booleans are rolled up; a boolean's mean is the fraction of time it was true.
-const ROLLED_TYPES = new Set(["integer", "float", "boolean"]);
+// A total that falls by more than this fraction was reset; a smaller dip is meter jitter.
+const RESET_DROP = 0.1;
 
 const tiers = {
   "5m": { size: 5 * MINUTE, table: "stats_5m" },
@@ -89,24 +105,37 @@ for (const { table } of Object.values(tiers)) {
       max REAL NOT NULL,
       last REAL,
       changes INTEGER NOT NULL,
+      increase REAL,
       PRIMARY KEY (series_id, start)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS ${table}_start ON ${table} (start);
   `);
+  addMissingColumn(table, "increase", "REAL");
 }
 // How far each tier has been rolled up: the end of its last closed bucket.
 db.exec("CREATE TABLE IF NOT EXISTS rollup_state (tier TEXT PRIMARY KEY, until INTEGER NOT NULL)");
 
-type SeriesRow = { id: number; plugin_id: string; object_id: string; property: string; name: string; type: string };
+type SeriesRow = {
+  id: number;
+  plugin_id: string;
+  object_id: string;
+  property: string;
+  name: string;
+  type: string;
+  statistics: PropertyStatistics;
+};
 type Row = { ts: number; value: number | string | null };
-type Bucket = { start: number; mean: number; min: number; max: number };
+type Bucket = { start: number; mean: number; min: number; max: number; increase: number | null };
 
-const allSeries = db.prepare("SELECT id, plugin_id, object_id, property, name, type FROM series");
+const allSeries = db.prepare("SELECT id, plugin_id, object_id, property, name, type, statistics FROM series");
 const pointsInRange = db.prepare(
   "SELECT ts, value FROM raw WHERE series_id = ? AND ts >= ? AND ts <= ? ORDER BY ts DESC, rowid DESC LIMIT ?",
 );
 const pointBefore = db.prepare(
   "SELECT ts, value FROM raw WHERE series_id = ? AND ts < ? ORDER BY ts DESC, rowid DESC LIMIT 1",
+);
+const knownValueBefore = db.prepare(
+  "SELECT value FROM raw WHERE series_id = ? AND ts < ? AND value IS NOT NULL ORDER BY ts DESC, rowid DESC LIMIT 1",
 );
 const pointsBetween = db.prepare(
   "SELECT ts, value FROM raw WHERE series_id = ? AND ts >= ? AND ts < ? ORDER BY ts, rowid",
@@ -119,10 +148,11 @@ const tierStatements = Object.fromEntries(
     tier,
     {
       insert: db.prepare(
-        `INSERT OR REPLACE INTO ${table} (series_id, start, mean, min, max, last, changes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO ${table} (series_id, start, mean, min, max, last, changes, increase)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ),
       inRange: db.prepare(
-        `SELECT start, mean, min, max FROM ${table} WHERE series_id = ? AND start >= ? AND start <= ? ORDER BY start DESC LIMIT ?`,
+        `SELECT start, mean, min, max, increase FROM ${table} WHERE series_id = ? AND start >= ? AND start <= ? ORDER BY start DESC LIMIT ?`,
       ),
       purge: db.prepare(`DELETE FROM ${table} WHERE start < ?`),
     },
@@ -131,15 +161,21 @@ const tierStatements = Object.fromEntries(
 
 /**
  * Roll raw changes in [from, to) into buckets. A value holds until the next change, so each bucket's
- * mean weights values by how long they held, starting from the value carried in from earlier.
+ * mean weights values by how long they held, starting from the value carried in from earlier. Totals
+ * also sum their increase, measured against the last known reading, so a disconnect (null) between two
+ * readings loses nothing.
  */
 const rollupWindow = (tier: Tier, from: number, to: number) => {
   const { size } = tiers[tier];
   const { insert } = tierStatements[tier];
   for (const s of allSeries.all() as SeriesRow[]) {
-    if (!ROLLED_TYPES.has(s.type)) continue;
+    if (s.statistics === "none") continue;
+    const total = s.statistics === "total";
     const rows = pointsBetween.all(s.id, from, to) as Row[];
     let value = ((pointBefore.get(s.id, from) as Row | undefined)?.value ?? null) as number | null;
+    let counter = total
+      ? (((knownValueBefore.get(s.id, from) as Row | undefined)?.value ?? null) as number | null)
+      : null;
     let i = 0;
     for (let start = from; start < to; start += size) {
       const end = start + size;
@@ -149,6 +185,7 @@ const rollupWindow = (tier: Tier, from: number, to: number) => {
       let min = Infinity;
       let max = -Infinity;
       let changes = 0;
+      let increase = 0;
       // Only values that held for some time count, so one replaced right at the bucket start doesn't.
       const hold = (until: number) => {
         if (value !== null && until > t) {
@@ -165,10 +202,21 @@ const rollupWindow = (tier: Tier, from: number, to: number) => {
         // Startup snapshots repeat the current value; only real changes count.
         if (next !== value) changes++;
         value = next;
+        if (!total || next === null) continue;
+        if (counter === null || next >= counter) {
+          increase += counter === null ? 0 : next - counter;
+          counter = next;
+        } else if (next < counter * (1 - RESET_DROP)) {
+          // The counter restarted from zero, so everything it counted since is new.
+          increase += next;
+          counter = next;
+        }
       }
       hold(end);
       // Skip buckets before the series started, or where its value was unknown throughout.
-      if (duration > 0) insert.run(s.id, start, weighted / duration, min, max, value, changes);
+      if (duration > 0) {
+        insert.run(s.id, start, weighted / duration, min, max, value, changes, total ? increase : null);
+      }
     }
   }
 };
@@ -209,6 +257,7 @@ const toSeries = (
   objectName,
   property: s.property,
   type: s.type,
+  statistics: s.statistics,
   resolution,
   points,
   truncated,
@@ -236,12 +285,11 @@ const readBuckets = (s: SeriesRow, objectName: string, tier: Tier, { from, to, l
   ).toReversed();
   const truncated = rows.length > limit;
   if (truncated) rows.shift();
-  const points = rows.map((b): [string, number, number, number] => [
-    new Date(b.start).toISOString(),
-    b.mean,
-    b.min,
-    b.max,
-  ]);
+  const points = rows.map((b): HistorySeries["points"][number] =>
+    s.statistics === "total"
+      ? [new Date(b.start).toISOString(), b.increase]
+      : [new Date(b.start).toISOString(), b.mean, b.min, b.max],
+  );
   return toSeries(s, objectName, tier, points, truncated);
 };
 
@@ -252,10 +300,10 @@ const query = (q: HistoryQuery, names: Record<string, string>): HistorySeries[] 
     if (!q.filter || matchesFilter(`${objectName}.${s.property}`, q.filter)) matched.push([s, objectName]);
   }
 
-  // Strings and colors have no rollups, so they always come back raw.
+  // Series without rollups (strings, colors, and properties marked "none") always come back raw.
   const read = (tier: "raw" | Tier) =>
     matched.map(([s, name]) =>
-      tier === "raw" || !ROLLED_TYPES.has(s.type) ? readRaw(s, name, q) : readBuckets(s, name, tier, q),
+      tier === "raw" || s.statistics === "none" ? readRaw(s, name, q) : readBuckets(s, name, tier, q),
     );
 
   let result: HistorySeries[];
@@ -265,7 +313,7 @@ const query = (q: HistoryQuery, names: Record<string, string>): HistorySeries[] 
     // The finest tier that still holds the whole range and fits within the limit.
     const now = Date.now();
     const raw = read("raw");
-    const rawFits = q.from >= now - rawRetentionDays * DAY && !raw.some((s) => s.truncated && ROLLED_TYPES.has(s.type));
+    const rawFits = q.from >= now - rawRetentionDays * DAY && !raw.some((s) => s.truncated && s.statistics !== "none");
     const fiveMinuteFits =
       q.from >= now - fiveMinuteRetentionDays * DAY && (q.to - q.from) / tiers["5m"].size <= q.limit;
     result = rawFits ? raw : read(fiveMinuteFits ? "5m" : "1h");

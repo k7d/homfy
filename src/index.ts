@@ -18,6 +18,7 @@ export type {
   PluginHandler,
   PluginStopEvent,
   PropertyDef,
+  PropertyStatistics,
   PropertyType,
   PropertyValue,
   TriggerHandler,

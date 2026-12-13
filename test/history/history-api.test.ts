@@ -86,6 +86,21 @@ describe("history.get", () => {
     await rm(home, { recursive: true, force: true });
   });
 
+  // Buckets close on the recorder's next maintenance run, and a restart runs one.
+  const restart = async () => {
+    await server.close();
+    await recorder.stop();
+    recorder = createHistoryRecorder(
+      home,
+      { enabled: true, rawRetentionDays: 14, fiveMinuteRetentionDays: 90, exclude: [], include: [] },
+      registry,
+      bus,
+    );
+    server = createHttpServer(registry, createPluginManager(registry, home), bus, { history: recorder });
+    port = await freePort();
+    await server.listen("127.0.0.1", port);
+  };
+
   it("returns changes in range, led by the value at its start, under the object's current name", async () => {
     registry.renameObject("kitchenLamp", "hallLamp");
     // Not yet flushed when the query arrives.
@@ -100,6 +115,7 @@ describe("history.get", () => {
         objectName: "hallLamp",
         property: "brightness",
         type: "integer",
+        statistics: "measurement",
         resolution: "raw",
         points: [
           [new Date(start - hours(3)).toISOString(), 5],
@@ -114,6 +130,7 @@ describe("history.get", () => {
         objectName: "hallLamp",
         property: "on",
         type: "boolean",
+        statistics: "measurement",
         resolution: "raw",
         points: [
           [expect.any(String), false],
@@ -179,18 +196,7 @@ describe("history.get", () => {
     emit(h, "relay", false);
     emit(h + minutes(30), "relay", true);
 
-    // Buckets close on the recorder's next maintenance run, and a restart runs one.
-    await server.close();
-    await recorder.stop();
-    recorder = createHistoryRecorder(
-      home,
-      { enabled: true, rawRetentionDays: 14, fiveMinuteRetentionDays: 90, exclude: [], include: [] },
-      registry,
-      bus,
-    );
-    server = createHttpServer(registry, createPluginManager(registry, home), bus, { history: recorder });
-    port = await freePort();
-    await server.listen("127.0.0.1", port);
+    await restart();
 
     // 10 for 15m, 40 for 1m, 100 for 2m, 40 for 27m, 20 for 15m: 29.5, where a plain average gives 42.
     // The next hour carries 20 forward, and no bucket precedes the first change.
@@ -235,6 +241,50 @@ describe("history.get", () => {
     const range = { filter: "meter.power", from: h, to: h + hours(2) };
     expect((await get(range)).body).toMatchObject([{ resolution: "raw" }]);
     expect((await get({ ...range, limit: 3 })).body).toMatchObject([{ resolution: "1h", truncated: false }]);
+  });
+
+  it("sums increases of totals across disconnects, jitter and resets", async () => {
+    registry.registerObject("mock", "plug", { name: "Plug" }, "plug");
+    registry.defineProperty("mock", "plug", "energy", { type: "float", writable: false, statistics: "total" });
+    const h = Math.floor(start / hours(1)) * hours(1) - hours(3);
+    const readings: Array<[number, number | null]> = [
+      [h, 100],
+      [h + minutes(10), 103], // +3
+      [h + minutes(20), null], // disconnected
+      [h + minutes(30), 106], // +3 since the last reading before the disconnect
+      [h + minutes(40), 105.5], // jitter, ignored
+      [h + minutes(45), 107], // +1 over 106, not +1.5 over 105.5
+      [h + minutes(50), 2], // reset: +2
+      [h + hours(1) + minutes(10), 5], // +3 in the next hour
+    ];
+    for (const [at, value] of readings) {
+      bus.emit({
+        type: "property_changed",
+        source: "object",
+        objectName: "plug",
+        pluginId: "mock",
+        objectId: "plug",
+        property: "energy",
+        oldValue: null,
+        newValue: value,
+        timestamp: iso(at),
+      });
+    }
+    await restart();
+
+    const hourly = await get({ filter: "plug.energy", from: h, to: h + hours(1), resolution: "1h" });
+    expect(hourly.body).toMatchObject([
+      {
+        statistics: "total",
+        resolution: "1h",
+        points: [
+          [iso(h), 9],
+          [iso(h + hours(1)), 3],
+        ],
+      },
+    ]);
+    const measurement = await get({ filter: "kitchenLamp.brightness", from: h, resolution: "1h" });
+    expect(measurement.body).toMatchObject([{ statistics: "measurement" }]);
   });
 
   it("rejects invalid requests and reports disabled history", async () => {

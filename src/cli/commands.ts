@@ -250,6 +250,7 @@ export const history = async (opts: ClientOptions, filter?: string, historyOpts:
     objectName: string;
     property: string;
     resolution: string;
+    statistics: string;
     points: Array<[string, unknown, number?, number?]>;
     truncated: boolean;
   }>;
@@ -266,14 +267,15 @@ export const history = async (opts: ClientOptions, filter?: string, historyOpts:
 
   for (const [i, s] of series.entries()) {
     if (i > 0) console.log();
-    const notes = [s.resolution === "raw" ? "" : `${s.resolution} buckets`];
+    const bucketed = s.resolution !== "raw";
+    const notes = [bucketed ? `${s.resolution} ${s.statistics === "total" ? "increase" : "buckets"}` : ""];
     if (s.truncated) notes.push(`latest ${s.points.length} points`);
     const note = notes.filter(Boolean).join(", ");
     console.log(`${black(`${s.objectName}.${s.property}`)}${note ? gray(` (${note})`) : ""}`);
     for (const [time, value, min, max] of s.points) {
       // Buckets show the time-weighted mean with its range.
       const range = min === undefined ? "" : gray(`  ${formatNumber(min)} … ${formatNumber(max)}`);
-      const shown = typeof value === "number" && min !== undefined ? formatNumber(value) : value;
+      const shown = typeof value === "number" && bucketed ? formatNumber(value) : value;
       console.log(`  ${gray(formatTimestamp(time))}  ${formatValue(shown)}${range}`);
     }
   }

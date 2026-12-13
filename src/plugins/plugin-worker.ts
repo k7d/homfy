@@ -43,7 +43,7 @@ const createObjectHandle = (objectId: string): ObjectHandle => {
         kind: "add-property",
         objectId,
         name,
-        def: { type: def.type, writable: def.writable, value: def.value ?? null },
+        def: { type: def.type, writable: def.writable, value: def.value ?? null, statistics: def.statistics },
       });
     },
     set(propertyName: string, value: PropertyValue) {

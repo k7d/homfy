@@ -168,6 +168,12 @@ Homfy records property changes to `history.db`, a SQLite file in the home direct
 
 Older history becomes coarser automatically. Every 5 minutes, numbers and booleans are rolled up into buckets that keep a time-weighted mean, min, and max. A value counts for as long as it held, so a burst of changes doesn't skew the mean. For booleans, the mean is the fraction of time the property was true. Strings and colors keep only their raw changes.
 
+Counters that only grow, such as energy meters, should declare `statistics: "total"` in their property definition. Their buckets keep the increase within each bucket instead of a mean. A drop of more than 10% counts as a counter reset, a smaller dip counts as meter jitter, and readings on either side of a disconnect are compared directly. Properties declared with `statistics: "none"` keep only raw changes.
+
+```typescript
+meter.defineProperty("energy", { type: "float", writable: false, statistics: "total" });
+```
+
 | Tier      | Kept for (default) |
 | --------- | ------------------ |
 | Raw       | 14 days            |
@@ -199,7 +205,7 @@ Read history with the CLI, for example `homfy history '*.power' --since 7d`, or 
 `from` and `to` take an ISO time, epoch milliseconds, or a duration back from now (`30m`, `24h`, `7d`, `2w`). They default to the last 24 hours. `resolution` is `raw`, `5m`, `1h`, or `auto` (the default), which picks the finest tier that still holds the whole range within `limit` points per series. Each series reports its `resolution`:
 
 - Raw series list `[time, value]` points, oldest first, and a value holds until the next point. The first point may come before `from`: it is the value at the start of the range.
-- Bucketed series list `[bucket start, mean, min, max]`. A bucket appears once it has closed, so the newest 5 minutes, or the newest hour, are only in raw data.
+- Bucketed series list `[bucket start, mean, min, max]`, or `[bucket start, increase]` when their `statistics` is `total`. A bucket appears once it has closed, so the newest 5 minutes, or the newest hour, are only in raw data.
 
 When a series has more than `limit` points in range, only the latest are returned and `truncated` is `true`.
 

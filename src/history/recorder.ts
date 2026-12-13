@@ -10,6 +10,7 @@ import type { EventBus, HomfyEvent } from "../core/events.js";
 import { matchesFilter } from "../core/filter.js";
 import type { ObjectRegistry } from "../core/registry.js";
 import type { HistorySettings } from "../core/settings.js";
+import type { Property, PropertyStatistics } from "../core/types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -19,6 +20,7 @@ export interface RecordedChange {
   property: string;
   name: string;
   type: string;
+  statistics: PropertyStatistics;
   ts: number;
   value: boolean | number | string | null;
 }
@@ -41,13 +43,17 @@ export interface HistorySeries {
   objectName: string;
   property: string;
   type: string;
-  /** Strings and colors are always raw. */
+  statistics: PropertyStatistics;
+  /** Series with statistics "none" are always raw. */
   resolution: "raw" | "5m" | "1h";
   /**
    * Raw: [ISO time, value] pairs, oldest first; a value holds until the next point.
-   * Buckets: [ISO bucket start, time-weighted mean, min, max]; for booleans, the mean is the fraction of time true.
+   * Measurement buckets: [ISO bucket start, time-weighted mean, min, max]; for booleans, the mean is the
+   * fraction of time true. Total buckets: [ISO bucket start, increase].
    */
-  points: Array<[string, boolean | number | string | null] | [string, number, number, number]>;
+  points: Array<
+    [string, boolean | number | string | null] | [string, number, number, number] | [string, number | null]
+  >;
   /** True when more than `limit` points were in range and older ones were dropped. */
   truncated: boolean;
 }
@@ -69,6 +75,13 @@ export interface HistoryRecorder {
 const workerJsPath = resolve(__dirname, "recorder-worker.js");
 const workerTsPath = resolve(__dirname, "recorder-worker.ts");
 const useSourceWorker = !existsSync(workerJsPath) && existsSync(workerTsPath);
+
+// Only numbers can be totals, booleans roll up as measurements, and other types stay raw.
+const statisticsOf = ({ type, statistics }: Property): PropertyStatistics => {
+  if (type === "integer" || type === "float") return statistics ?? "measurement";
+  if (type === "boolean") return statistics === "none" ? "none" : "measurement";
+  return "none";
+};
 
 export const createHistoryRecorder = (
   baseDir: string,
@@ -108,6 +121,7 @@ export const createHistoryRecorder = (
       property: event.property,
       name: event.objectName,
       type: prop.type,
+      statistics: statisticsOf(prop),
       ts: Date.parse(event.timestamp),
       value: event.newValue as RecordedChange["value"],
     });
@@ -125,6 +139,7 @@ export const createHistoryRecorder = (
         property: prop.name,
         name: obj.name,
         type: prop.type,
+        statistics: statisticsOf(prop),
         ts: now,
         value: prop.value as RecordedChange["value"],
       });

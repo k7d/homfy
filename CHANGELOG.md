@@ -8,6 +8,7 @@
 - Record property changes to `history.db` in the home directory, on by default, with `history.exclude` and `history.include` filters and 14 days of raw retention. Requires Node.js 22.13 or newer.
 - Read recorded history with `POST /api/history.get`, the `homfy history` CLI command, and the `get_history` MCP tool.
 - Roll recorded numbers and booleans up into time-weighted 5-minute buckets, kept for 90 days, and hourly buckets, kept forever. History queries take a `resolution`, and `auto` picks the finest one that fits the range.
+- `statistics` hint on property definitions. History buckets for `total` properties, such as energy meters, keep the increase and handle counter resets; `none` keeps only raw changes.
 
 ### Fixed
 

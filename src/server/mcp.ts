@@ -99,7 +99,7 @@ export const createMcpEndpoint = (api: Hono) => {
       "get_history",
       {
         description:
-          "Read recorded property history over a time range. Each series reports its resolution. Raw series list [ISO time, value] points, oldest first; a value holds until the next point, and the first point may precede `from` to give the value at the start of the range. Bucketed series (5m, 1h) list [ISO bucket start, time-weighted mean, min, max]; for booleans the mean is the fraction of time true. Strings are always raw. When truncated is true, only the latest `limit` points are returned; narrow the range or use a coarser resolution to see more. Value filters such as *.on=true are not supported.",
+          "Read recorded property history over a time range. Each series reports its resolution. Raw series list [ISO time, value] points, oldest first; a value holds until the next point, and the first point may precede `from` to give the value at the start of the range. Bucketed series (5m, 1h) list [ISO bucket start, time-weighted mean, min, max]; for booleans the mean is the fraction of time true. Series whose statistics is total, such as energy meters, list [ISO bucket start, increase] instead. Strings are always raw. When truncated is true, only the latest `limit` points are returned; narrow the range or use a coarser resolution to see more. Value filters such as *.on=true are not supported.",
         inputSchema: z.object({
           filter: z
             .string()
