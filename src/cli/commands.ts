@@ -230,6 +230,45 @@ export const run = async (opts: ClientOptions, name: string, rawArgs: string[]) 
   }
 };
 
+export interface HistoryOptions {
+  since?: string;
+  until?: string;
+  limit?: number;
+}
+
+export const history = async (opts: ClientOptions, filter?: string, historyOpts: HistoryOptions = {}) => {
+  const series = (await rpc(opts, "history.get", {
+    filter,
+    from: historyOpts.since,
+    to: historyOpts.until,
+    limit: historyOpts.limit,
+  })) as Array<{
+    objectName: string;
+    property: string;
+    points: Array<[string, unknown]>;
+    truncated: boolean;
+  }>;
+
+  if (opts.json) {
+    console.log(JSON.stringify(series));
+    return;
+  }
+
+  if (series.length === 0) {
+    console.log("No history in this range");
+    return;
+  }
+
+  for (const [i, s] of series.entries()) {
+    if (i > 0) console.log();
+    const note = s.truncated ? gray(` (latest ${s.points.length} points)`) : "";
+    console.log(`${black(`${s.objectName}.${s.property}`)}${note}`);
+    for (const [time, value] of s.points) {
+      console.log(`  ${gray(formatTimestamp(time))}  ${formatValue(value)}`);
+    }
+  }
+};
+
 export interface WatchOptions {
   timestamp?: boolean;
 }

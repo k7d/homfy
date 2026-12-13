@@ -7,6 +7,7 @@ import type { EventBus, HomfyEvent } from "../core/events.js";
 import { filterProps, matchesFilter } from "../core/filter.js";
 import { isValidName } from "../core/names.js";
 import type { ObjectRegistry } from "../core/registry.js";
+import type { HistoryRecorder } from "../history/recorder.js";
 import type { HomfyObject, PropertyType, PropertyValue } from "../core/types.js";
 import type { PluginManager } from "../plugins/plugin-manager.js";
 import { createMcpEndpoint } from "./mcp.js";
@@ -106,6 +107,22 @@ const coerceValue = (raw: unknown, type: string): unknown => {
   }
 };
 
+const DURATION_UNITS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+
+/** Parse an ISO time, epoch milliseconds, or a duration back from `now` such as "24h". Throws 400. */
+const parseTime = (raw: unknown, now: number, field: string): number => {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string") {
+    const duration = /^(\d+(?:\.\d+)?)([smhdw])$/.exec(raw.trim());
+    if (duration) return now - Number(duration[1]) * DURATION_UNITS[duration[2]];
+    const ms = Date.parse(raw);
+    if (!Number.isNaN(ms)) return ms;
+  }
+  throw new HTTPException(400, {
+    message: `Invalid ${field}: expected an ISO time, epoch milliseconds, or a duration such as 24h`,
+  });
+};
+
 /** Resolve an object by name. Throws 404 if not found. */
 const resolveObject = (registry: ObjectRegistry, name: string): HomfyObject => {
   const obj = registry.getObjectByName(name);
@@ -124,8 +141,9 @@ export const createHttpServer = (
   registry: ObjectRegistry,
   pluginManager: PluginManager,
   eventBus: EventBus,
-  options: { mcp?: boolean } = {},
+  options: { mcp?: boolean; history?: HistoryRecorder } = {},
 ): HomfyServer => {
+  const { history } = options;
   const app = new Hono();
 
   app.onError(errorHandler());
@@ -319,6 +337,27 @@ export const createHttpServer = (
     } catch (e) {
       throw new HTTPException(500, { message: (e as Error).message });
     }
+  });
+
+  // ── history ─────────────────────────────────────────────
+
+  app.post("/api/history.get", async (c) => {
+    const body = await c.req
+      .json<{ filter?: string; from?: unknown; to?: unknown; limit?: unknown }>()
+      .catch(() => ({}) as Record<string, undefined>);
+    if (!history) throw new HTTPException(404, { message: "History is disabled in settings" });
+    if (body.filter?.includes("=")) {
+      throw new HTTPException(400, { message: "History filters match property paths, not values" });
+    }
+    const now = Date.now();
+    const to = body.to === undefined ? now : parseTime(body.to, now, "to");
+    const from = body.from === undefined ? to - DURATION_UNITS.d : parseTime(body.from, now, "from");
+    if (from > to) throw new HTTPException(400, { message: "from must not be after to" });
+    const limit = body.limit ?? 10_000;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 100_000) {
+      throw new HTTPException(400, { message: "limit must be an integer from 1 to 100000" });
+    }
+    return c.json(await history.query({ filter: body.filter || undefined, from, to, limit }));
   });
 
   // ── events (SSE) ────────────────────────────────────────

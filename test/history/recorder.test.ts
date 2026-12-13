@@ -82,7 +82,7 @@ describe("history recorder", () => {
     expect(
       rows()
         .map((r) => r.series)
-        .sort(),
+        .toSorted(),
     ).toEqual(["mock.lamp.brightness", "mock.lamp.config.host", "mock.lamp.on", "mock.lamp.rssi"]);
   });
 

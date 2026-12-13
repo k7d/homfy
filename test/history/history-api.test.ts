@@ -1,0 +1,164 @@
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createEventBus } from "../../src/core/events.js";
+import { createObjectRegistry } from "../../src/core/registry.js";
+import { createHistoryRecorder, type HistoryRecorder } from "../../src/history/recorder.js";
+import { createPluginManager } from "../../src/plugins/plugin-manager.js";
+import { createHttpServer, type HomfyServer } from "../../src/server/http-server.js";
+
+const hours = (n: number) => n * 60 * 60 * 1000;
+
+const freePort = async () => {
+  const socket = createServer();
+  socket.listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const address = socket.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+  await new Promise<void>((resolve) => socket.close(() => resolve()));
+  return address.port;
+};
+
+describe("history.get", () => {
+  let home: string;
+  let port: number;
+  let server: HomfyServer;
+  let recorder: HistoryRecorder;
+  let registry: ReturnType<typeof createObjectRegistry>;
+  let bus: ReturnType<typeof createEventBus>;
+  let start: number;
+
+  const emitBrightness = (ago: number, value: number) => {
+    bus.emit({
+      type: "property_changed",
+      source: "object",
+      objectName: "kitchenLamp",
+      pluginId: "mock",
+      objectId: "lamp",
+      property: "brightness",
+      oldValue: null,
+      newValue: value,
+      timestamp: new Date(start - ago).toISOString(),
+    });
+  };
+
+  const get = async (body: Record<string, unknown>) => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/history.get`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as unknown };
+  };
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "homfy-history-api-"));
+    port = await freePort();
+
+    bus = createEventBus();
+    registry = createObjectRegistry(bus);
+    registry.registerObject("mock", "lamp", { name: "Lamp" }, "kitchenLamp");
+    registry.defineProperty("mock", "lamp", "brightness", { type: "integer", writable: true, value: 17 });
+    registry.defineProperty("mock", "lamp", "on", { type: "boolean", writable: true, value: false });
+    start = Date.now();
+    recorder = createHistoryRecorder(
+      home,
+      { enabled: true, rawRetentionDays: 14, exclude: [], include: [] },
+      registry,
+      bus,
+    );
+    // Older changes, recorded after the startup snapshot but timestamped before it.
+    emitBrightness(hours(4), 3);
+    emitBrightness(hours(3), 5);
+    emitBrightness(hours(2), 8);
+    server = createHttpServer(registry, createPluginManager(registry, home), bus, { history: recorder });
+    await server.listen("127.0.0.1", port);
+  });
+
+  afterEach(async () => {
+    await server.close();
+    await recorder.stop();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("returns changes in range, led by the value at its start, under the object's current name", async () => {
+    registry.renameObject("kitchenLamp", "hallLamp");
+    // Not yet flushed when the query arrives.
+    registry.setProperty("mock", "lamp", "on", true);
+
+    const { status, body } = await get({ filter: "hallLamp", from: "150m" });
+    expect(status).toBe(200);
+    expect(body).toEqual([
+      {
+        pluginId: "mock",
+        objectId: "lamp",
+        objectName: "hallLamp",
+        property: "brightness",
+        type: "integer",
+        points: [
+          [new Date(start - hours(3)).toISOString(), 5],
+          [new Date(start - hours(2)).toISOString(), 8],
+          [expect.any(String), 17],
+        ],
+        truncated: false,
+      },
+      {
+        pluginId: "mock",
+        objectId: "lamp",
+        objectName: "hallLamp",
+        property: "on",
+        type: "boolean",
+        points: [
+          [expect.any(String), false],
+          [expect.any(String), true],
+        ],
+        truncated: false,
+      },
+    ]);
+    expect((await get({ filter: "kitchenLamp" })).body).toEqual([]);
+  });
+
+  it("keeps the latest points when the limit is reached, and honours an absolute range", async () => {
+    const latest = await get({ filter: "brightness", from: "5h", limit: 2 });
+    expect(latest.body).toMatchObject([
+      {
+        points: [
+          [expect.any(String), 8],
+          [expect.any(String), 17],
+        ],
+        truncated: true,
+      },
+    ]);
+
+    const range = await get({
+      filter: "brightness",
+      from: start - hours(3.5),
+      to: new Date(start - hours(1)).toISOString(),
+    });
+    expect(range.body).toMatchObject([
+      {
+        points: [
+          [expect.any(String), 3],
+          [expect.any(String), 5],
+          [expect.any(String), 8],
+        ],
+      },
+    ]);
+  });
+
+  it("rejects invalid requests and reports disabled history", async () => {
+    expect((await get({ from: "yesterday" })).status).toBe(400);
+    expect((await get({ filter: "*.on=true" })).status).toBe(400);
+    expect((await get({ from: "1h", to: "2h" })).status).toBe(400);
+    expect((await get({ limit: 0 })).status).toBe(400);
+
+    await server.close();
+    server = createHttpServer(registry, createPluginManager(registry, home), bus);
+    port = await freePort();
+    await server.listen("127.0.0.1", port);
+    expect(await get({})).toEqual({ status: 404, body: { error: "History is disabled in settings" } });
+  });
+});

@@ -9,6 +9,7 @@ import { serve } from "../server/main.js";
 import { setColorEnabled } from "./color.js";
 import {
   get,
+  history,
   plugins,
   rename,
   run,
@@ -16,6 +17,7 @@ import {
   watch,
   type ClientOptions,
   type GetOptions,
+  type HistoryOptions,
   type WatchOptions,
 } from "./commands.js";
 import { install, uninstall, update } from "./install.js";
@@ -106,6 +108,16 @@ program
   .action(async (filter: string | undefined, cmdOpts: { timestamp?: boolean }) => {
     const watchOpts: WatchOptions = { timestamp: cmdOpts.timestamp };
     await watch(await resolveClientOpts(), filter, watchOpts);
+  });
+
+program
+  .command("history [filter]")
+  .description("Show recorded property changes (e.g. homfy history '*.power' --since 7d)")
+  .option("-s, --since <time>", "Range start: duration ago (30m, 24h, 7d) or ISO time", "24h")
+  .option("-u, --until <time>", "Range end: duration ago or ISO time (default: now)")
+  .option("-l, --limit <n>", "Maximum points per series", (v) => Number(v))
+  .action(async (filter: string | undefined, cmdOpts: HistoryOptions) => {
+    await history(await resolveClientOpts(), filter, cmdOpts);
   });
 
 const objectCmd = program.command("object").description("Object management commands");

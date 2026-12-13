@@ -126,6 +126,7 @@ All endpoints are `POST` with JSON bodies, RPC-style:
 | `props.watch`    | SSE stream for property changes  |
 | `actions.list`   | List available actions           |
 | `actions.run`    | Invoke an action                 |
+| `history.get`    | Recorded property changes        |
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 
@@ -153,6 +154,7 @@ Configure a Streamable HTTP MCP client on the same machine to connect to `http:/
 | `get_object`     | Inspect one object by its exact name                         |
 | `get_properties` | Read state and configuration properties, optionally filtered |
 | `set_properties` | Set all writable properties matching a filter                |
+| `get_history`    | Read recorded property changes over a time range             |
 | `list_actions`   | Discover actions and positional parameter names              |
 | `run_action`     | Invoke an action with positional arguments                   |
 
@@ -178,6 +180,14 @@ Tune it in `settings.json`. Filters use the same syntax as the CLI, matched agai
 ```
 
 `include` overrides both `exclude` and the default exclusions, except for blobs, which are never recorded. Series are keyed by plugin, object ID, and property, so renaming an object keeps its history. The file is plain SQLite, so tools such as `sqlite3` or DuckDB can open it for analysis.
+
+Read history with the CLI, for example `homfy history '*.power' --since 7d`, or with `POST /api/history.get`:
+
+```json
+{ "filter": "*.power", "from": "7d", "to": "2026-12-13T12:00:00Z", "limit": 10000 }
+```
+
+`from` and `to` take an ISO time, epoch milliseconds, or a duration back from now (`30m`, `24h`, `7d`, `2w`). They default to the last 24 hours. Each matching series lists `[time, value]` points, oldest first, and a value holds until the next point. The first point may come before `from`: it is the value at the start of the range. When a series has more than `limit` points in range, only the latest are returned and `truncated` is `true`.
 
 ## License
 

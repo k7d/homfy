@@ -6,6 +6,7 @@
 
 - Opt-in MCP server at `/mcp` for discovering objects and plugins, reading and setting properties, and running actions over Streamable HTTP. Requires a loopback bind and validates Host and Origin headers.
 - Record property changes to `history.db` in the home directory, on by default, with `history.exclude` and `history.include` filters and 14 days of raw retention. Requires Node.js 22.13 or newer.
+- Read recorded history with `POST /api/history.get`, the `homfy history` CLI command, and the `get_history` MCP tool.
 
 ### Fixed
 

@@ -23,9 +23,38 @@ export interface RecordedChange {
   value: boolean | number | string | null;
 }
 
-export type RecorderMessage = { kind: "changes"; changes: RecordedChange[] } | { kind: "stop" };
+export interface HistoryQuery {
+  /** Property path filter without a value match, e.g. "*.brightness". Omit for every series. */
+  filter?: string;
+  /** Range start and end, in epoch milliseconds. */
+  from: number;
+  to: number;
+  /** Maximum points per series; the latest are kept. */
+  limit: number;
+}
+
+export interface HistorySeries {
+  pluginId: string;
+  objectId: string;
+  objectName: string;
+  property: string;
+  type: string;
+  /** [ISO time, value] pairs, oldest first. A value holds until the next point. */
+  points: Array<[string, boolean | number | string | null]>;
+  /** True when more than `limit` points were in range and older ones were dropped. */
+  truncated: boolean;
+}
+
+export type RecorderMessage =
+  | { kind: "changes"; changes: RecordedChange[] }
+  | { kind: "query"; id: number; query: HistoryQuery; names: Record<string, string> }
+  | { kind: "stop" };
+
+export type RecorderReply = { id: number; series: HistorySeries[] } | { id: number; error: string };
 
 export interface HistoryRecorder {
+  /** Read recorded changes, including any not yet flushed. */
+  query(query: HistoryQuery): Promise<HistorySeries[]>;
   /** Flush pending changes, then close the database. */
   stop(): Promise<void>;
 }
@@ -101,8 +130,38 @@ export const createHistoryRecorder = (
   flushTimer.unref();
   eventBus.on(listener);
 
+  // Queries run in the worker, after any writes queued before them, so they never block the server.
+  let nextQueryId = 0;
+  const queries = new Map<number, { resolve: (s: HistorySeries[]) => void; reject: (e: Error) => void }>();
+  worker.on("message", (reply: RecorderReply) => {
+    const pendingQuery = queries.get(reply.id);
+    queries.delete(reply.id);
+    if ("error" in reply) pendingQuery?.reject(new Error(reply.error));
+    else pendingQuery?.resolve(reply.series);
+  });
+  let stopped = false;
+  worker.on("exit", () => {
+    stopped = true;
+    for (const q of queries.values()) q.reject(new Error("History recorder stopped"));
+    queries.clear();
+  });
+
   return {
+    query(query) {
+      if (stopped) return Promise.reject(new Error("History recorder stopped"));
+      flush();
+      // Match series by current object names, so a renamed object is found under its new name.
+      const names: Record<string, string> = {};
+      for (const obj of registry.getAllObjects()) names[`${obj.pluginId}\0${obj.objectId}`] = obj.name;
+      const id = nextQueryId++;
+      return new Promise((resolveQuery, rejectQuery) => {
+        queries.set(id, { resolve: resolveQuery, reject: rejectQuery });
+        worker.postMessage({ kind: "query", id, query, names } satisfies RecorderMessage);
+      });
+    },
     async stop() {
+      if (stopped) return;
+      stopped = true;
       eventBus.off(listener);
       clearInterval(flushTimer);
       flush();

@@ -88,6 +88,7 @@ describe("MCP over HTTP", () => {
     expect(Boolean(client.getDiscoverResult())).toBe(modern);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+      "get_history",
       "get_object",
       "get_properties",
       "list_actions",

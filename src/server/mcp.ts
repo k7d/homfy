@@ -8,6 +8,12 @@ const { version } = JSON.parse(readFileSync(new URL("../../package.json", import
   version: string;
 };
 
+const historyTime = (description: string) =>
+  z
+    .union([z.string().min(1), z.number()])
+    .optional()
+    .describe(`${description} ISO time, epoch milliseconds, or a duration back from now such as 30m, 24h or 7d.`);
+
 export const createMcpEndpoint = (api: Hono) => {
   const call = async (action: string, body: unknown = {}) => {
     const response = await api.request(`/api/${action}`, {
@@ -87,6 +93,26 @@ export const createMcpEndpoint = (api: Hono) => {
         annotations: control,
       },
       (args) => call("props.set", args),
+    );
+
+    server.registerTool(
+      "get_history",
+      {
+        description:
+          "Read recorded property changes over a time range. Each series lists [ISO time, value] points, oldest first; a value holds until the next point, and the first point may precede `from` to give the value at the start of the range. When truncated is true, only the latest `limit` points are returned; narrow the range or filter to see more. Value filters such as *.on=true are not supported.",
+        inputSchema: z.object({
+          filter: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Property path or filter, e.g. livingRoom.power or *.temperature. Omit for every series."),
+          from: historyTime("Range start, default 24h before `to`."),
+          to: historyTime("Range end, default now."),
+          limit: z.number().int().min(1).max(10_000).optional().describe("Maximum points per series. Default: 200."),
+        }),
+        annotations: readOnly,
+      },
+      (args) => call("history.get", { ...args, limit: args.limit ?? 200 }),
     );
 
     server.registerTool(

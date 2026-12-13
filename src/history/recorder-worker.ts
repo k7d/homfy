@@ -2,7 +2,8 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
-import type { RecorderMessage } from "./recorder.js";
+import { matchesFilter } from "../core/filter.js";
+import type { HistoryQuery, HistorySeries, RecorderMessage, RecorderReply } from "./recorder.js";
 
 const { dbPath, rawRetentionDays } = workerData as { dbPath: string; rawRetentionDays: number };
 
@@ -61,6 +62,53 @@ const record = (changes: Extract<RecorderMessage, { kind: "changes" }>["changes"
   }
 };
 
+const allSeries = db.prepare("SELECT id, plugin_id, object_id, property, name, type FROM series");
+const pointsInRange = db.prepare(
+  "SELECT ts, value FROM raw WHERE series_id = ? AND ts >= ? AND ts <= ? ORDER BY ts DESC, rowid DESC LIMIT ?",
+);
+const pointBefore = db.prepare(
+  "SELECT ts, value FROM raw WHERE series_id = ? AND ts < ? ORDER BY ts DESC, rowid DESC LIMIT 1",
+);
+
+type Row = { ts: number; value: number | string | null };
+
+const query = ({ filter, from, to, limit }: HistoryQuery, names: Record<string, string>): HistorySeries[] => {
+  const result: HistorySeries[] = [];
+  for (const s of allSeries.all() as Array<{
+    id: number;
+    plugin_id: string;
+    object_id: string;
+    property: string;
+    name: string;
+    type: string;
+  }>) {
+    const objectName = names[`${s.plugin_id}\0${s.object_id}`] ?? s.name;
+    if (filter && !matchesFilter(`${objectName}.${s.property}`, filter)) continue;
+
+    const rows = (pointsInRange.all(s.id, from, to, limit + 1) as Row[]).toReversed();
+    const truncated = rows.length > limit;
+    if (truncated) rows.shift();
+    // Without truncation, lead with the latest earlier change: it is the value at the start of the range.
+    const before = truncated ? undefined : (pointBefore.get(s.id, from) as Row | undefined);
+    if (before) rows.unshift(before);
+    if (rows.length === 0) continue;
+
+    result.push({
+      pluginId: s.plugin_id,
+      objectId: s.object_id,
+      objectName,
+      property: s.property,
+      type: s.type,
+      points: rows.map((r) => [
+        new Date(r.ts).toISOString(),
+        s.type === "boolean" && r.value !== null ? r.value === 1 : r.value,
+      ]),
+      truncated,
+    });
+  }
+  return result.toSorted((a, b) => `${a.objectName}.${a.property}`.localeCompare(`${b.objectName}.${b.property}`));
+};
+
 // Delete in small batches so a large backlog never holds the write lock for long.
 const purge = () => {
   const cutoff = Date.now() - rawRetentionDays * 24 * 60 * 60 * 1000;
@@ -73,6 +121,14 @@ const purgeTimer = setInterval(purge, 60 * 60 * 1000);
 parentPort!.on("message", (msg: RecorderMessage) => {
   if (msg.kind === "changes") {
     record(msg.changes);
+  } else if (msg.kind === "query") {
+    let reply: RecorderReply;
+    try {
+      reply = { id: msg.id, series: query(msg.query, msg.names) };
+    } catch (err) {
+      reply = { id: msg.id, error: (err as Error).message };
+    }
+    parentPort!.postMessage(reply);
   } else {
     clearInterval(purgeTimer);
     db.close();
