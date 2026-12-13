@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Reject HTTP API requests from non-localhost browser origins, and from non-localhost Host headers on loopback binds, so web pages can no longer control devices through `/api`.
 - Upgrade HTTP server and test dependencies to patched versions and refresh the standalone dependency lockfile.
 
 ## [0.1.2] - 2026-03-23

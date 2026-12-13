@@ -143,25 +143,38 @@ describe("MCP over HTTP", () => {
     expect(registry.getProperty("mock", "lamp", "temperature")?.value).toBe(21.5);
   });
 
-  it("rejects unsafe hosts and origins without restricting existing API routes", async () => {
+  // Node fetch normalizes Host; use a raw HTTP request to exercise rebinding protection.
+  const post = (path: string, headers: Record<string, string>, body = "") =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = request({ hostname: "127.0.0.1", port, path, method: "POST", headers }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
+
+  it("rejects requests from web pages on both MCP and the HTTP API", async () => {
     expect(() => server.listen("0.0.0.0", port)).toThrow(/MCP requires/);
     await server.listen("127.0.0.1", port);
-    for (const headers of [{ Host: "evil.example" }, { Origin: "https://evil.example" }, { Origin: "null" }]) {
-      // Node fetch normalizes Host; use a raw HTTP request to exercise rebinding protection.
-      const status = await new Promise<number | undefined>((resolve, reject) => {
-        const req = request({ hostname: "127.0.0.1", port, path: "/mcp", method: "POST", headers }, (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        });
-        req.on("error", reject);
-        req.end();
-      });
-      expect(status, JSON.stringify(headers)).toBe(403);
+    // A cross-site page can send this without a CORS preflight.
+    const attack = JSON.stringify({ filter: "kitchenLamp.brightness", value: 99 });
+    for (const path of ["/mcp", "/api/props.set"]) {
+      for (const headers of [{ Host: "evil.example" }, { Origin: "https://evil.example" }, { Origin: "null" }]) {
+        const status = await post(path, { "Content-Type": "text/plain", ...headers }, attack);
+        expect(status, `${path} ${JSON.stringify(headers)}`).toBe(403);
+      }
     }
-    const health = await fetch(`http://127.0.0.1:${port}/api/health-check`, {
-      method: "POST",
-      headers: { Origin: "https://evil.example" },
-    });
-    expect(health.status).toBe(200);
+    expect(registry.getProperty("mock", "lamp", "brightness")?.value).toBe(17);
+    expect(await post("/api/props.set", { "Content-Type": "application/json" }, attack)).toBe(200);
+    expect(registry.getProperty("mock", "lamp", "brightness")?.value).toBe(99);
+  });
+
+  it("keeps the HTTP API reachable by LAN hostnames when bound to all interfaces", async () => {
+    await server.close();
+    server = createHttpServer(registry, plugins, bus);
+    await server.listen("0.0.0.0", port);
+    expect(await post("/api/health-check", { Host: `homfy.lan:${port}` })).toBe(200);
+    expect(await post("/api/health-check", { Origin: "https://evil.example" })).toBe(403);
   });
 });

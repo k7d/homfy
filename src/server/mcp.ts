@@ -12,7 +12,8 @@ export const createMcpEndpoint = (api: Hono) => {
   const call = async (action: string, body: unknown = {}) => {
     const response = await api.request(`/api/${action}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // In-process call; the MCP endpoint has already validated the client's Host and Origin.
+      headers: { "Content-Type": "application/json", Host: "localhost" },
       body: JSON.stringify(body),
     });
     return {

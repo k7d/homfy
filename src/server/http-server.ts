@@ -1,4 +1,5 @@
 import { serve, type ServerType } from "@hono/node-server";
+import { localhostHostValidation, localhostOriginValidation } from "@modelcontextprotocol/hono";
 import type { ErrorHandler, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -9,6 +10,8 @@ import type { ObjectRegistry } from "../core/registry.js";
 import type { HomfyObject, PropertyType, PropertyValue } from "../core/types.js";
 import type { PluginManager } from "../plugins/plugin-manager.js";
 import { createMcpEndpoint } from "./mcp.js";
+
+const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"];
 
 // ── Middleware ───────────────────────────────────────────────
 
@@ -127,6 +130,13 @@ export const createHttpServer = (
 
   app.onError(errorHandler());
   app.use(requestLogger());
+
+  // Block web pages from driving the API: reject browser requests from non-localhost origins, and, on
+  // loopback binds, requests whose Host is not localhost (DNS rebinding). The CLI sends no Origin header.
+  let boundHost = "";
+  const validateHost = localhostHostValidation();
+  app.use("/api/*", localhostOriginValidation());
+  app.use("/api/*", (c, next) => (LOOPBACK_HOSTS.includes(boundHost) ? validateHost(c, next) : next()));
 
   // ── system ──────────────────────────────────────────────
 
@@ -380,11 +390,12 @@ export const createHttpServer = (
 
   return {
     listen(host: string, port: number) {
-      if (mcp && !["127.0.0.1", "::1", "localhost"].includes(host)) {
+      if (mcp && !LOOPBACK_HOSTS.includes(host)) {
         throw new Error(
           "MCP requires server.host to be 127.0.0.1, ::1, or localhost; remote authentication is not configured.",
         );
       }
+      boundHost = host;
       return new Promise<void>((resolve) => {
         serverInstance = serve(
           {

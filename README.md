@@ -128,6 +128,8 @@ All endpoints are `POST` with JSON bodies, RPC-style:
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 
+Requests carrying a non-localhost `Origin` header are rejected with `403`, so web pages cannot control devices through the API. When `server.host` is a loopback address, requests with a non-localhost `Host` header are also rejected, which blocks DNS-rebinding attacks. Clients outside a browser, such as the CLI, send no `Origin` and are unaffected.
+
 ## MCP
 
 Homfy core includes a Model Context Protocol server for AI clients. It uses Streamable HTTP on the same port as the HTTP API; no separate process or plugin is needed.
@@ -155,7 +157,7 @@ Configure a Streamable HTTP MCP client on the same machine to connect to `http:/
 
 The tools use the same handlers and validation as the HTTP API. Property filters support paths, `*` wildcards, and value matches such as `*.on=true`. Inspect matches before a write: bulk writes are not atomic, and a successful property write means it was dispatched to the plugin, not that the device has confirmed its new state. Read back to confirm. Action calls return the plugin's result. Errors are returned as MCP tool errors.
 
-When MCP is enabled, `server.host` must be `127.0.0.1`, `::1`, or `localhost`. The MCP endpoint rejects non-localhost Host and Origin headers. These checks protect against browser-origin and DNS-rebinding attacks; they are not authentication. Any local process that can reach the endpoint can use all its tools. Only connect trusted clients, and do not expose it through a public proxy. Remote authentication and per-tool permissions are not implemented.
+When MCP is enabled, `server.host` must be `127.0.0.1`, `::1`, or `localhost`, and both `/mcp` and `/api` reject non-localhost Host and Origin headers. These checks keep web pages out; they are not authentication. Any local process that can reach the endpoint can use all its tools. Only connect trusted clients, and do not expose it through a public proxy. Remote authentication and per-tool permissions are not implemented.
 
 ## License
 
