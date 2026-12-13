@@ -97,6 +97,8 @@ trigger({
 ~/.homfy/
 ├── settings.json       # Server settings (port, host, MCP, history)
 ├── history.db          # Recorded property history (SQLite)
+├── users.json          # Users who can log in (password hashes)
+├── sessions.json       # Login sessions
 ├── plugins/            # Plugin files (.ts)
 ├── scripts/            # Automation scripts (.ts)
 └── schema/             # Auto-generated TypeScript schemas
@@ -115,7 +117,23 @@ trigger({
 
 `homfy serve` also serves a web UI at `http://localhost:7331`. It lists objects by plugin with live values, controls for writable properties, action buttons, renaming, and history charts for numbers and booleans.
 
-The UI uses the HTTP API, so it only works from the machine running Homfy: the API rejects browser requests from other origins. Access from other devices needs authentication, which is not implemented yet.
+Without users, the UI only works on the machine running Homfy: the API rejects browser requests from other addresses. To use it from a phone or another computer, add users and bind Homfy to your network.
+
+## Users
+
+Add an admin first, then other users. The commands prompt for a password, or read it from stdin:
+
+```sh
+homfy user add alice --admin
+homfy user add bob
+homfy user list
+homfy user passwd bob
+homfy user remove bob
+```
+
+Once a user exists, the web UI asks for a login, and every client except local ones needs a session. Members can view everything, control devices, and run actions. Admins can also rename objects and change `config.*` settings. Clients on the same machine that send no browser `Origin`, such as the CLI, scripts, and local MCP clients, keep full access without logging in.
+
+To reach the UI from other devices, set `server.host` to `0.0.0.0` (or the machine's address) in `settings.json` and restart. Sessions last 30 days in an HttpOnly cookie. Changing a password or removing a user ends their sessions, including open live-update streams within 30 seconds. Homfy serves plain HTTP, so passwords cross your network unencrypted: for anything beyond a trusted home network, put Homfy behind a reverse proxy with HTTPS, or use a VPN such as Tailscale. The CLI does not support logging in, so it only works on the machine running Homfy once users exist.
 
 To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
 
@@ -123,23 +141,26 @@ To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` i
 
 All endpoints are `POST` with JSON bodies, RPC-style:
 
-| Endpoint         | Description                      |
-| ---------------- | -------------------------------- |
-| `health-check`   | Server status and uptime         |
-| `plugins.list`   | List loaded plugins              |
-| `objects.list`   | List all objects with properties |
-| `objects.get`    | Get a single object              |
-| `objects.rename` | Rename an object                 |
-| `props.get`      | Get a property value             |
-| `props.set`      | Set a writable property          |
-| `props.watch`    | SSE stream for property changes  |
-| `actions.list`   | List available actions           |
-| `actions.run`    | Invoke an action                 |
-| `history.get`    | Recorded property changes        |
+| Endpoint         | Description                                     |
+| ---------------- | ----------------------------------------------- |
+| `health-check`   | Server status and uptime                        |
+| `plugins.list`   | List loaded plugins                             |
+| `objects.list`   | List all objects with properties                |
+| `objects.get`    | Get a single object                             |
+| `objects.rename` | Rename an object                                |
+| `props.get`      | Get a property value                            |
+| `props.set`      | Set a writable property                         |
+| `props.watch`    | SSE stream for property changes                 |
+| `actions.list`   | List available actions                          |
+| `actions.run`    | Invoke an action                                |
+| `history.get`    | Recorded property changes                       |
+| `auth.me`        | Whether login is required, and who is logged in |
+| `auth.login`     | Log in and set the session cookie               |
+| `auth.logout`    | End the current session                         |
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 
-Requests carrying a non-localhost `Origin` header are rejected with `403`, so web pages cannot control devices through the API. When `server.host` is a loopback address, requests with a non-localhost `Host` header are also rejected, which blocks DNS-rebinding attacks. Clients outside a browser, such as the CLI, send no `Origin` and are unaffected.
+Requests carrying a non-localhost `Origin` header are rejected with `403`, so web pages cannot control devices through the API. Once users exist, pages Homfy serves itself are also accepted, from any address, and need a login session; see [Users](#users). When `server.host` is a loopback address, requests with a non-localhost `Host` header are also rejected, which blocks DNS-rebinding attacks. Clients outside a browser, such as the CLI, send no `Origin` and are unaffected.
 
 ## MCP
 

@@ -1,6 +1,6 @@
 import { createMcpHonoApp } from "@modelcontextprotocol/hono";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import type { Context, Hono } from "hono";
+import type { Context } from "hono";
 import { readFileSync } from "node:fs";
 import * as z from "zod/v4";
 
@@ -14,7 +14,9 @@ const historyTime = (description: string) =>
     .optional()
     .describe(`${description} ISO time, epoch milliseconds, or a duration back from now such as 30m, 24h or 7d.`);
 
-export const createMcpEndpoint = (api: Hono) => {
+export const createMcpEndpoint = (api: {
+  request: (path: string, init: RequestInit) => Response | Promise<Response>;
+}) => {
   const call = async (action: string, body: unknown = {}) => {
     const response = await api.request(`/api/${action}`, {
       method: "POST",

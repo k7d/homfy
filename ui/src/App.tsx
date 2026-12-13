@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { rpc, watch, type HomfyObject, type PluginInfo, type PropertyValue, type WatchEvent } from "./api";
+import {
+  ApiError,
+  rpc,
+  watch,
+  type HomfyObject,
+  type Me,
+  type PluginInfo,
+  type PropertyValue,
+  type WatchEvent,
+} from "./api";
+import { Login } from "./Login";
 import { ObjectCard } from "./ObjectCard";
 
 export interface Actions {
@@ -14,14 +24,20 @@ const withValue = (objects: HomfyObject[], objectName: string, property: string,
     return prop ? { ...o, properties: { ...o.properties, [property]: { ...prop, value } } } : o;
   });
 
-export const App = () => {
+const Home = ({ me, onSignOut, onUnauthorized }: { me: Me; onSignOut: () => void; onUnauthorized: () => void }) => {
   const [objects, setObjects] = useState<HomfyObject[]>();
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [connected, setConnected] = useState(false);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string>();
 
-  const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
+  const report = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      else setError(e instanceof Error ? e.message : String(e));
+    },
+    [onUnauthorized],
+  );
 
   const reload = useCallback(() => {
     Promise.all([rpc<HomfyObject[]>("objects.list"), rpc<PluginInfo[]>("plugins.list")])
@@ -39,8 +55,8 @@ export const App = () => {
       setObjects((current) => current && withValue(current, event.objectName, event.property, value));
     };
     // Reload on every (re)connect: plugins may have added objects while the stream was down.
-    return watch(onEvent, setConnected, reload);
-  }, [reload]);
+    return watch(onEvent, setConnected, reload, onUnauthorized);
+  }, [reload, onUnauthorized]);
 
   useEffect(() => {
     if (!error) return;
@@ -88,6 +104,14 @@ export const App = () => {
         <span className={`status ${connected ? "live" : ""}`} title={connected ? "Live updates" : "Reconnecting"}>
           {connected ? "Live" : "Offline"}
         </span>
+        {me.user && (
+          <span className="account">
+            <span title={me.user.role}>{me.user.name}</span>
+            <button className="button" onClick={onSignOut}>
+              Sign out
+            </button>
+          </span>
+        )}
       </header>
       <main>
         {!objects && !error && <p className="empty">Loading…</p>}
@@ -101,7 +125,12 @@ export const App = () => {
             {plugin?.error && <p className="plugin-error">{plugin.error}</p>}
             <div className="grid">
               {list.map((o) => (
-                <ObjectCard key={`${o.pluginId}.${o.objectId}`} object={o} actions={actions} />
+                <ObjectCard
+                  key={`${o.pluginId}.${o.objectId}`}
+                  object={o}
+                  actions={actions}
+                  admin={me.role === "admin"}
+                />
               ))}
             </div>
           </section>
@@ -114,4 +143,33 @@ export const App = () => {
       )}
     </>
   );
+};
+
+export const App = () => {
+  const [me, setMe] = useState<Me>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    rpc<Me>("auth.me")
+      .then(setMe)
+      .catch((e: Error) =>
+        setError(
+          e instanceof ApiError && e.status === 403
+            ? "This Homfy has no users yet, so it only accepts browsers on the machine it runs on. Add an admin there with: homfy user add <name> --admin"
+            : e.message,
+        ),
+      );
+  }, []);
+
+  const onUnauthorized = useCallback(() => setMe((m) => m && { ...m, user: null, role: null }), []);
+  const onSignOut = useCallback(() => {
+    void rpc("auth.logout").finally(onUnauthorized);
+  }, [onUnauthorized]);
+
+  if (error) return <p className="empty">{error}</p>;
+  if (!me) return <p className="empty">Loading…</p>;
+  if (me.authRequired && !me.user) {
+    return <Login onLogin={(user) => setMe({ ...me, user, role: user.role })} />;
+  }
+  return <Home me={me} onSignOut={onSignOut} onUnauthorized={onUnauthorized} />;
 };

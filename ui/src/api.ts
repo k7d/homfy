@@ -38,6 +38,24 @@ export type WatchEvent =
   | { type: "property_changed"; objectName: string; property: string; newValue: PropertyValue }
   | { type: "object_event"; objectName: string };
 
+export type Role = "admin" | "member";
+
+export interface Me {
+  authRequired: boolean;
+  user: { name: string; role: Role } | null;
+  /** The caller's rights: admin when logins are off. */
+  role: Role | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export const rpc = async <T>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
   const res = await fetch(`api/${method}`, {
     method: "POST",
@@ -45,18 +63,20 @@ export const rpc = async <T>(method: string, params: Record<string, unknown> = {
     body: JSON.stringify(params),
   });
   const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status);
   return data;
 };
 
 /**
  * Stream property changes, reconnecting with backoff. `onConnected` runs on every (re)connect, before
- * the server's snapshot of current values arrives. Returns a function that stops watching.
+ * the server's snapshot of current values arrives, and `onUnauthorized` when the session has ended.
+ * Returns a function that stops watching.
  */
 export const watch = (
   onEvent: (event: WatchEvent) => void,
   onStatus: (connected: boolean) => void,
   onConnected: () => void,
+  onUnauthorized: () => void,
 ): (() => void) => {
   let stopped = false;
   let controller = new AbortController();
@@ -73,6 +93,10 @@ export const watch = (
           body: "{}",
           signal: controller.signal,
         });
+        if (res.status === 401) {
+          onUnauthorized();
+          return;
+        }
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
         onConnected();
         onStatus(true);

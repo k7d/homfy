@@ -128,7 +128,7 @@ const ActionButton = ({ name, params, run }: { name: string; params: string[]; r
   );
 };
 
-export const ObjectCard = ({ object, actions }: { object: HomfyObject; actions: Actions }) => {
+export const ObjectCard = ({ object, actions, admin }: { object: HomfyObject; actions: Actions; admin: boolean }) => {
   const [chart, setChart] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
 
@@ -136,7 +136,8 @@ export const ObjectCard = ({ object, actions }: { object: HomfyObject; actions: 
     object.properties.on?.type === "boolean" && object.properties.on.writable ? object.properties.on : undefined;
   const props = Object.values(object.properties).filter((p) => p !== power);
   const state = props.filter((p) => !p.name.startsWith("config."));
-  const config = props.filter((p) => p.name.startsWith("config."));
+  // Only admins can change settings.
+  const config = props.filter((p) => p.name.startsWith("config.")).map((p) => (admin ? p : { ...p, writable: false }));
   const set = (name: string) => (value: PropertyValue) => void actions.setProperty(object.name, name, value);
 
   const row = (p: HomfyProperty, label = p.name) => (
@@ -173,7 +174,9 @@ export const ObjectCard = ({ object, actions }: { object: HomfyObject; actions: 
       <header className="card-header">
         <div className="titles">
           <h3>{object.meta.name ?? object.name}</h3>
-          {renaming === undefined ? (
+          {!admin ? (
+            <span className="object-name">{object.name}</span>
+          ) : renaming === undefined ? (
             <button className="object-name" title="Rename" onClick={() => setRenaming(object.name)}>
               {object.name}
             </button>

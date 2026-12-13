@@ -3,6 +3,7 @@ import { CLOCK_PLUGIN_ID, createClock } from "../builtins/clock.js";
 import { createEventBus } from "../core/events.js";
 import { createObjectRegistry } from "../core/registry.js";
 import { ensureDirs, loadSettings } from "../core/settings.js";
+import { createAuth } from "../core/users.js";
 import { createHistoryRecorder } from "../history/recorder.js";
 import { createPluginManager } from "../plugins/plugin-manager.js";
 import { createScriptManager } from "../scripts/script-manager.js";
@@ -43,11 +44,18 @@ export const serve = async (opts: ServeOptions) => {
   await scriptManager.discoverAndStart(scriptDir);
 
   // Start HTTP server
+  const auth = createAuth(baseDir);
   const server = createHttpServer(registry, pluginManager, eventBus, {
     mcp: settings.mcp.enabled,
     history: recorder,
+    auth,
   });
   await server.listen(settings.server.host, settings.server.port);
+  if (!["127.0.0.1", "::1", "localhost"].includes(settings.server.host) && !auth.enabled()) {
+    console.warn(
+      "No users are configured, so the web UI only works on this machine. Add one with: homfy user add <name> --admin",
+    );
+  }
 
   // Graceful shutdown
   let shuttingDown = false;

@@ -21,6 +21,7 @@ import {
   type WatchOptions,
 } from "./commands.js";
 import { install, uninstall, update } from "./install.js";
+import { userAdd, userList, userPasswd, userRemove } from "./users.js";
 
 const DEFAULT_HOST = "localhost";
 const DEFAULT_PORT = 7331;
@@ -129,6 +130,33 @@ objectCmd
   .action(async (oldName: string, newName: string) => {
     await rename(await resolveClientOpts(), oldName, newName);
   });
+
+const userCmd = program.command("user").description("Manage users who can log in to the web UI");
+
+userCmd
+  .command("add <name>")
+  .description("Add a user; prompts for a password, or reads it from stdin")
+  .option("-a, --admin", "Allow managing settings and renaming objects")
+  .action(async (name: string, cmdOpts: { admin?: boolean }) => {
+    await userAdd(resolveHome(), name, cmdOpts.admin ? "admin" : "member");
+  });
+
+userCmd
+  .command("remove <name>")
+  .description("Remove a user and end their sessions")
+  .action((name: string) => userRemove(resolveHome(), name));
+
+userCmd
+  .command("passwd <name>")
+  .description("Change a user's password and end their sessions")
+  .action(async (name: string) => {
+    await userPasswd(resolveHome(), name);
+  });
+
+userCmd
+  .command("list")
+  .description("List users")
+  .action(() => userList(resolveHome(), program.opts().json ?? false));
 
 program
   .command("install <source>")

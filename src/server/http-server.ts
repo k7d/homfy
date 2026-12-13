@@ -1,8 +1,9 @@
-import { serve, type ServerType } from "@hono/node-server";
+import { serve, type HttpBindings, type ServerType } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { localhostHostValidation, localhostOriginValidation } from "@modelcontextprotocol/hono";
+import { localhostHostValidation } from "@modelcontextprotocol/hono";
 import type { ErrorHandler, MiddlewareHandler } from "hono";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -10,12 +11,40 @@ import type { EventBus, HomfyEvent } from "../core/events.js";
 import { filterProps, matchesFilter } from "../core/filter.js";
 import { isValidName } from "../core/names.js";
 import type { ObjectRegistry } from "../core/registry.js";
+import type { Auth, Role, SessionUser } from "../core/users.js";
 import type { HistoryRecorder } from "../history/recorder.js";
 import type { HomfyObject, PropertyType, PropertyValue } from "../core/types.js";
 import type { PluginManager } from "../plugins/plugin-manager.js";
 import { createMcpEndpoint } from "./mcp.js";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"];
+const LOCALHOST_ORIGIN_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const SESSION_COOKIE = "homfy_session";
+// Reachable without a session, so the UI can find out whether to show its login form.
+const OPEN_PATHS = new Set(["/api/health-check", "/api/auth.me", "/api/auth.login", "/api/auth.logout"]);
+
+type Env = { Bindings: HttpBindings; Variables: { user?: SessionUser; role?: Role } };
+
+/**
+ * A request without an Origin header from this machine, such as the CLI or a script. In-process
+ * requests from the MCP endpoint have no socket; MCP only listens on loopback and checks its own clients.
+ */
+const isLocalClient = (c: Context<Env>) => {
+  if (c.req.header("origin")) return false;
+  const socket = c.env?.incoming?.socket;
+  return !socket || LOOPBACK_ADDRESSES.has(socket.remoteAddress ?? "");
+};
+
+const isAllowedOrigin = (origin: string, host: string | undefined, authEnabled: boolean) => {
+  try {
+    const url = new URL(origin);
+    // Pages Homfy serves itself may call the API from any address once logins protect it.
+    return LOCALHOST_ORIGIN_HOSTS.has(url.hostname) || (authEnabled && url.host === host);
+  } catch {
+    return false;
+  }
+};
 
 // The web UI, built by `npm run build` next to the compiled server (absent when running from source).
 const UI_DIR = fileURLToPath(new URL("../ui", import.meta.url));
@@ -147,20 +176,74 @@ export const createHttpServer = (
   registry: ObjectRegistry,
   pluginManager: PluginManager,
   eventBus: EventBus,
-  options: { mcp?: boolean; history?: HistoryRecorder } = {},
+  options: { mcp?: boolean; history?: HistoryRecorder; auth?: Auth } = {},
 ): HomfyServer => {
-  const { history } = options;
-  const app = new Hono();
+  const { history, auth } = options;
+  const app = new Hono<Env>();
 
   app.onError(errorHandler());
   app.use(requestLogger());
 
-  // Block web pages from driving the API: reject browser requests from non-localhost origins, and, on
-  // loopback binds, requests whose Host is not localhost (DNS rebinding). The CLI sends no Origin header.
+  // Block web pages from driving the API: reject browser requests from other sites, and, on loopback
+  // binds, requests whose Host is not localhost (DNS rebinding). The CLI sends no Origin header.
+  // Once users exist, every client except local ones needs a login session.
   let boundHost = "";
   const validateHost = localhostHostValidation();
-  app.use("/api/*", localhostOriginValidation());
+  app.use("/api/*", async (c, next) => {
+    const authEnabled = auth?.enabled() ?? false;
+    const origin = c.req.header("origin");
+    if (origin && !isAllowedOrigin(origin, c.req.header("host"), authEnabled)) {
+      throw new HTTPException(403, { message: `Origin not allowed: ${origin}` });
+    }
+    const local = isLocalClient(c);
+    const user = authEnabled ? auth!.sessionUser(getCookie(c, SESSION_COOKIE)) : undefined;
+    if (authEnabled && !local && !user && !OPEN_PATHS.has(c.req.path)) {
+      throw new HTTPException(401, { message: "Login required" });
+    }
+    c.set("user", user);
+    c.set("role", !authEnabled || local ? "admin" : user?.role);
+    await next();
+  });
   app.use("/api/*", (c, next) => (LOOPBACK_HOSTS.includes(boundHost) ? validateHost(c, next) : next()));
+
+  const requireAdmin = (c: Context<Env>, what: string) => {
+    if (c.get("role") !== "admin") throw new HTTPException(403, { message: `Only admins can ${what}` });
+  };
+
+  // ── auth ────────────────────────────────────────────────
+
+  app.post("/api/auth.me", (c) =>
+    c.json({ authRequired: auth?.enabled() ?? false, user: c.get("user") ?? null, role: c.get("role") ?? null }),
+  );
+
+  app.post("/api/auth.login", async (c) => {
+    if (!auth?.enabled()) throw new HTTPException(404, { message: "No users are configured" });
+    const { name, password } = await c.req
+      .json<{ name?: unknown; password?: unknown }>()
+      .catch(() => ({}) as Record<string, undefined>);
+    const session =
+      typeof name === "string" && typeof password === "string" ? await auth.login(name, password) : undefined;
+    if (!session) {
+      // Slow down password guessing.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      throw new HTTPException(401, { message: "Wrong user name or password" });
+    }
+    setCookie(c, SESSION_COOKIE, session.token, {
+      httpOnly: true,
+      sameSite: "Strict",
+      path: "/",
+      maxAge: session.maxAge,
+      secure: new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https",
+    });
+    return c.json({ user: session.user });
+  });
+
+  app.post("/api/auth.logout", (c) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    if (token) auth?.logout(token);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
 
   // ── system ──────────────────────────────────────────────
 
@@ -188,6 +271,7 @@ export const createHttpServer = (
   });
 
   app.post("/api/objects.rename", async (c) => {
+    requireAdmin(c, "rename objects");
     const { oldName, newName } = await c.req.json<{ oldName: string; newName: string }>();
 
     if (!isValidName(newName)) {
@@ -271,6 +355,7 @@ export const createHttpServer = (
     if (matched.length === 0) {
       throw new HTTPException(404, { message: `No properties match filter: ${filter}` });
     }
+    if (matched.some((p) => p.source === "config")) requireAdmin(c, "change settings");
 
     const results: Array<{ objectName: string; name: string; value: unknown }> = [];
     for (const p of matched) {
@@ -413,15 +498,22 @@ export const createHttpServer = (
       write(`data: ${JSON.stringify(event)}\n\n`);
     }
 
-    // Send keepalive comment every 30s to detect dead connections
-    const keepalive = setInterval(() => write(": keepalive\n\n"), 30_000);
-
-    // Clean up when the client disconnects
-    c.req.raw.signal.addEventListener("abort", () => {
+    const stop = () => {
       eventBus.off(listener);
       clearInterval(keepalive);
       writer.close().catch(() => {});
-    });
+    };
+
+    // Send keepalive comment every 30s to detect dead connections. A stream opened with a login session
+    // ends once that session does (logout, password change, removed user); the client then sees 401.
+    const token = c.get("user") ? getCookie(c, SESSION_COOKIE) : undefined;
+    const keepalive = setInterval(() => {
+      if (token && !auth?.sessionUser(token)) stop();
+      else write(": keepalive\n\n");
+    }, 30_000);
+
+    // Clean up when the client disconnects
+    c.req.raw.signal.addEventListener("abort", stop);
 
     return new Response(readable, {
       headers: {
@@ -433,7 +525,16 @@ export const createHttpServer = (
   });
 
   const mcp = options.mcp ? createMcpEndpoint(app) : undefined;
-  if (mcp) app.route("/mcp", mcp.app);
+  if (mcp) {
+    // MCP only listens on loopback, so clients without an Origin are local. Browsers need a login.
+    app.use("/mcp/*", (c, next) => {
+      if (auth?.enabled() && !isLocalClient(c) && !auth.sessionUser(getCookie(c, SESSION_COOKIE))) {
+        throw new HTTPException(401, { message: "Login required" });
+      }
+      return next();
+    });
+    app.route("/mcp", mcp.app);
+  }
 
   if (existsSync(UI_DIR)) app.get("/*", serveStatic({ root: UI_DIR }));
 
