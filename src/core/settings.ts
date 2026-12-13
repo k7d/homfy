@@ -4,11 +4,13 @@ import { join } from "node:path";
 
 export interface Settings {
   server: { host: string; port: number };
+  mcp: { enabled: boolean };
   logLevel: string;
 }
 
 const DEFAULT_SETTINGS: Settings = {
   server: { host: "127.0.0.1", port: 7331 },
+  mcp: { enabled: false },
   logLevel: "info",
 };
 
@@ -26,6 +28,10 @@ const mergeSettings = (overrides: Record<string, unknown>): Settings => ({
   server: {
     ...DEFAULT_SETTINGS.server,
     ...(overrides.server as Record<string, unknown> | undefined),
+  },
+  mcp: {
+    ...DEFAULT_SETTINGS.mcp,
+    ...(overrides.mcp as Record<string, unknown> | undefined),
   },
 });
 

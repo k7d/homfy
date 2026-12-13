@@ -37,7 +37,7 @@ export const serve = async (opts: ServeOptions) => {
   await scriptManager.discoverAndStart(scriptDir);
 
   // Start HTTP server
-  const server = createHttpServer(registry, pluginManager, eventBus);
+  const server = createHttpServer(registry, pluginManager, eventBus, { mcp: settings.mcp.enabled });
   await server.listen(settings.server.host, settings.server.port);
 
   // Graceful shutdown

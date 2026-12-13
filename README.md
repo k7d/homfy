@@ -128,6 +128,35 @@ All endpoints are `POST` with JSON bodies, RPC-style:
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 
+## MCP
+
+Homfy core includes a Model Context Protocol server for AI clients. It uses Streamable HTTP on the same port as the HTTP API; no separate process or plugin is needed.
+
+MCP is disabled by default because its tools can control physical devices. Merge these settings into `~/.homfy/settings.json` (or your custom home directory), then restart `homfy serve`:
+
+```json
+{
+  "server": { "host": "127.0.0.1", "port": 7331 },
+  "mcp": { "enabled": true }
+}
+```
+
+Configure a Streamable HTTP MCP client on the same machine to connect to `http://127.0.0.1:7331/mcp`. Clients using either the 2025-era initialization handshake or the 2026-era discovery protocol are supported. Stdio and the older standalone SSE transport are not provided.
+
+| Tool             | Purpose                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| `list_plugins`   | List loaded plugins and their status                         |
+| `list_objects`   | Discover objects, optionally by plugin                       |
+| `get_object`     | Inspect one object by its exact name                         |
+| `get_properties` | Read state and configuration properties, optionally filtered |
+| `set_properties` | Set all writable properties matching a filter                |
+| `list_actions`   | Discover actions and positional parameter names              |
+| `run_action`     | Invoke an action with positional arguments                   |
+
+The tools use the same handlers and validation as the HTTP API. Property filters support paths, `*` wildcards, and value matches such as `*.on=true`. Inspect matches before a write: bulk writes are not atomic, and a successful property write means it was dispatched to the plugin, not that the device has confirmed its new state. Read back to confirm. Action calls return the plugin's result. Errors are returned as MCP tool errors.
+
+When MCP is enabled, `server.host` must be `127.0.0.1`, `::1`, or `localhost`. The MCP endpoint rejects non-localhost Host and Origin headers. These checks protect against browser-origin and DNS-rebinding attacks; they are not authentication. Any local process that can reach the endpoint can use all its tools. Only connect trusted clients, and do not expose it through a public proxy. Remote authentication and per-tool permissions are not implemented.
+
 ## License
 
 [MIT](./LICENSE)

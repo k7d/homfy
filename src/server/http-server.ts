@@ -8,6 +8,7 @@ import { isValidName } from "../core/names.js";
 import type { ObjectRegistry } from "../core/registry.js";
 import type { HomfyObject, PropertyType, PropertyValue } from "../core/types.js";
 import type { PluginManager } from "../plugins/plugin-manager.js";
+import { createMcpEndpoint } from "./mcp.js";
 
 // ── Middleware ───────────────────────────────────────────────
 
@@ -120,6 +121,7 @@ export const createHttpServer = (
   registry: ObjectRegistry,
   pluginManager: PluginManager,
   eventBus: EventBus,
+  options: { mcp?: boolean } = {},
 ): HomfyServer => {
   const app = new Hono();
 
@@ -371,10 +373,18 @@ export const createHttpServer = (
     });
   });
 
+  const mcp = options.mcp ? createMcpEndpoint(app) : undefined;
+  if (mcp) app.route("/mcp", mcp.app);
+
   let serverInstance: ServerType | null = null;
 
   return {
     listen(host: string, port: number) {
+      if (mcp && !["127.0.0.1", "::1", "localhost"].includes(host)) {
+        throw new Error(
+          "MCP requires server.host to be 127.0.0.1, ::1, or localhost; remote authentication is not configured.",
+        );
+      }
       return new Promise<void>((resolve) => {
         serverInstance = serve(
           {
@@ -389,7 +399,8 @@ export const createHttpServer = (
         );
       });
     },
-    close() {
+    async close() {
+      await mcp?.close();
       return new Promise<void>((resolve, reject) => {
         if (!serverInstance) return resolve();
         // Force-close all active connections (keep-alive, SSE, etc.)
