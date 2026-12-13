@@ -95,7 +95,8 @@ trigger({
 
 ```
 ~/.homfy/
-├── settings.json       # Server settings (port, host)
+├── settings.json       # Server settings (port, host, MCP, history)
+├── history.db          # Recorded property history (SQLite)
 ├── plugins/            # Plugin files (.ts)
 ├── scripts/            # Automation scripts (.ts)
 └── schema/             # Auto-generated TypeScript schemas
@@ -103,7 +104,7 @@ trigger({
 
 ## Tech Stack
 
-- **Runtime:** Node.js ≥ 22, ESM, strict TypeScript
+- **Runtime:** Node.js ≥ 22.13, ESM, strict TypeScript
 - **HTTP:** [Hono](https://hono.dev)
 - **CLI:** [Commander](https://github.com/tj/commander.js)
 - **Plugin loader:** [jiti](https://github.com/unjs/jiti) (TypeScript without a build step)
@@ -158,6 +159,25 @@ Configure a Streamable HTTP MCP client on the same machine to connect to `http:/
 The tools use the same handlers and validation as the HTTP API. Property filters support paths, `*` wildcards, and value matches such as `*.on=true`. Inspect matches before a write: bulk writes are not atomic, and a successful property write means it was dispatched to the plugin, not that the device has confirmed its new state. Read back to confirm. Action calls return the plugin's result. Errors are returned as MCP tool errors.
 
 When MCP is enabled, `server.host` must be `127.0.0.1`, `::1`, or `localhost`, and both `/mcp` and `/api` reject non-localhost Host and Origin headers. These checks keep web pages out; they are not authentication. Any local process that can reach the endpoint can use all its tools. Only connect trusted clients, and do not expose it through a public proxy. Remote authentication and per-tool permissions are not implemented.
+
+## History
+
+Homfy records property changes to `history.db`, a SQLite file in the home directory, for charts and dashboards. Recording is on by default. Blob properties, the built-in clock, and `config.*` properties are skipped. Raw changes are kept for 14 days.
+
+Tune it in `settings.json`. Filters use the same syntax as the CLI, matched against `objectName.property`:
+
+```json
+{
+  "history": {
+    "enabled": true,
+    "rawRetentionDays": 14,
+    "exclude": ["*.rssi"],
+    "include": ["kitchenLight.config.host"]
+  }
+}
+```
+
+`include` overrides both `exclude` and the default exclusions, except for blobs, which are never recorded. Series are keyed by plugin, object ID, and property, so renaming an object keeps its history. The file is plain SQLite, so tools such as `sqlite3` or DuckDB can open it for analysis.
 
 ## License
 

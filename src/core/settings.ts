@@ -2,15 +2,27 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+export interface HistorySettings {
+  enabled: boolean;
+  /** Days to keep raw property changes. */
+  rawRetentionDays: number;
+  /** Property filters to skip, e.g. "*.rssi". */
+  exclude: string[];
+  /** Property filters to record even when excluded by default or by `exclude`. */
+  include: string[];
+}
+
 export interface Settings {
   server: { host: string; port: number };
   mcp: { enabled: boolean };
+  history: HistorySettings;
   logLevel: string;
 }
 
 const DEFAULT_SETTINGS: Settings = {
   server: { host: "127.0.0.1", port: 7331 },
   mcp: { enabled: false },
+  history: { enabled: true, rawRetentionDays: 14, exclude: [], include: [] },
   logLevel: "info",
 };
 
@@ -32,6 +44,10 @@ const mergeSettings = (overrides: Record<string, unknown>): Settings => ({
   mcp: {
     ...DEFAULT_SETTINGS.mcp,
     ...(overrides.mcp as Record<string, unknown> | undefined),
+  },
+  history: {
+    ...DEFAULT_SETTINGS.history,
+    ...(overrides.history as Record<string, unknown> | undefined),
   },
 });
 

@@ -3,6 +3,7 @@ import { CLOCK_PLUGIN_ID, createClock } from "../builtins/clock.js";
 import { createEventBus } from "../core/events.js";
 import { createObjectRegistry } from "../core/registry.js";
 import { ensureDirs, loadSettings } from "../core/settings.js";
+import { createHistoryRecorder } from "../history/recorder.js";
 import { createPluginManager } from "../plugins/plugin-manager.js";
 import { createScriptManager } from "../scripts/script-manager.js";
 import { createHttpServer } from "./http-server.js";
@@ -31,6 +32,11 @@ export const serve = async (opts: ServeOptions) => {
   const pluginDir = join(baseDir, "plugins");
   await pluginManager.discoverAndStart(pluginDir);
 
+  // Record property history (after plugins, so the startup snapshot includes their objects)
+  const recorder = settings.history.enabled
+    ? createHistoryRecorder(baseDir, settings.history, registry, eventBus)
+    : undefined;
+
   // Start scripts (after all plugins have loaded and schema is initialized)
   const scriptManager = createScriptManager(registry, pluginManager, eventBus);
   const scriptDir = join(baseDir, "scripts");
@@ -57,6 +63,7 @@ export const serve = async (opts: ServeOptions) => {
     await scriptManager.stop();
     await pluginManager.stopAll();
     clock.stop();
+    await recorder?.stop();
     await server.close();
     process.exit(0);
   };
