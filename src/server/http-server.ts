@@ -343,7 +343,7 @@ export const createHttpServer = (
 
   app.post("/api/history.get", async (c) => {
     const body = await c.req
-      .json<{ filter?: string; from?: unknown; to?: unknown; limit?: unknown }>()
+      .json<{ filter?: string; from?: unknown; to?: unknown; limit?: unknown; resolution?: unknown }>()
       .catch(() => ({}) as Record<string, undefined>);
     if (!history) throw new HTTPException(404, { message: "History is disabled in settings" });
     if (body.filter?.includes("=")) {
@@ -357,7 +357,11 @@ export const createHttpServer = (
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 100_000) {
       throw new HTTPException(400, { message: "limit must be an integer from 1 to 100000" });
     }
-    return c.json(await history.query({ filter: body.filter || undefined, from, to, limit }));
+    const resolution = body.resolution ?? "auto";
+    if (resolution !== "raw" && resolution !== "5m" && resolution !== "1h" && resolution !== "auto") {
+      throw new HTTPException(400, { message: "resolution must be raw, 5m, 1h or auto" });
+    }
+    return c.json(await history.query({ filter: body.filter || undefined, from, to, limit, resolution }));
   });
 
   // ── events (SSE) ────────────────────────────────────────

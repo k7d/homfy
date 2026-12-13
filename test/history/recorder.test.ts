@@ -9,7 +9,13 @@ import { createObjectRegistry } from "../../src/core/registry.js";
 import type { HistorySettings } from "../../src/core/settings.js";
 import { createHistoryRecorder } from "../../src/history/recorder.js";
 
-const defaults: HistorySettings = { enabled: true, rawRetentionDays: 14, exclude: [], include: [] };
+const defaults: HistorySettings = {
+  enabled: true,
+  rawRetentionDays: 14,
+  fiveMinuteRetentionDays: 90,
+  exclude: [],
+  include: [],
+};
 
 describe("history recorder", () => {
   let home: string;

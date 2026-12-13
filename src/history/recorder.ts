@@ -31,6 +31,8 @@ export interface HistoryQuery {
   to: number;
   /** Maximum points per series; the latest are kept. */
   limit: number;
+  /** Raw changes, 5-minute or hourly buckets, or the finest tier that holds the range within the limit. */
+  resolution: "raw" | "5m" | "1h" | "auto";
 }
 
 export interface HistorySeries {
@@ -39,8 +41,13 @@ export interface HistorySeries {
   objectName: string;
   property: string;
   type: string;
-  /** [ISO time, value] pairs, oldest first. A value holds until the next point. */
-  points: Array<[string, boolean | number | string | null]>;
+  /** Strings and colors are always raw. */
+  resolution: "raw" | "5m" | "1h";
+  /**
+   * Raw: [ISO time, value] pairs, oldest first; a value holds until the next point.
+   * Buckets: [ISO bucket start, time-weighted mean, min, max]; for booleans, the mean is the fraction of time true.
+   */
+  points: Array<[string, boolean | number | string | null] | [string, number, number, number]>;
   /** True when more than `limit` points were in range and older ones were dropped. */
   truncated: boolean;
 }
@@ -70,7 +77,11 @@ export const createHistoryRecorder = (
   eventBus: EventBus,
 ): HistoryRecorder => {
   const worker = new Worker(useSourceWorker ? workerTsPath : workerJsPath, {
-    workerData: { dbPath: join(baseDir, "history.db"), rawRetentionDays: settings.rawRetentionDays },
+    workerData: {
+      dbPath: join(baseDir, "history.db"),
+      rawRetentionDays: settings.rawRetentionDays,
+      fiveMinuteRetentionDays: settings.fiveMinuteRetentionDays,
+    },
     execArgv: useSourceWorker ? ["--import", "jiti/register"] : [],
   });
   worker.on("error", (err) => console.error(`History recorder failed: ${err.message}`));

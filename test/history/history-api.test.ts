@@ -10,7 +10,9 @@ import { createHistoryRecorder, type HistoryRecorder } from "../../src/history/r
 import { createPluginManager } from "../../src/plugins/plugin-manager.js";
 import { createHttpServer, type HomfyServer } from "../../src/server/http-server.js";
 
+const minutes = (n: number) => n * 60 * 1000;
 const hours = (n: number) => n * 60 * 60 * 1000;
+const iso = (ms: number) => new Date(ms).toISOString();
 
 const freePort = async () => {
   const socket = createServer();
@@ -66,7 +68,7 @@ describe("history.get", () => {
     start = Date.now();
     recorder = createHistoryRecorder(
       home,
-      { enabled: true, rawRetentionDays: 14, exclude: [], include: [] },
+      { enabled: true, rawRetentionDays: 14, fiveMinuteRetentionDays: 90, exclude: [], include: [] },
       registry,
       bus,
     );
@@ -98,6 +100,7 @@ describe("history.get", () => {
         objectName: "hallLamp",
         property: "brightness",
         type: "integer",
+        resolution: "raw",
         points: [
           [new Date(start - hours(3)).toISOString(), 5],
           [new Date(start - hours(2)).toISOString(), 8],
@@ -111,6 +114,7 @@ describe("history.get", () => {
         objectName: "hallLamp",
         property: "on",
         type: "boolean",
+        resolution: "raw",
         points: [
           [expect.any(String), false],
           [expect.any(String), true],
@@ -122,7 +126,7 @@ describe("history.get", () => {
   });
 
   it("keeps the latest points when the limit is reached, and honours an absolute range", async () => {
-    const latest = await get({ filter: "brightness", from: "5h", limit: 2 });
+    const latest = await get({ filter: "brightness", from: "5h", limit: 2, resolution: "raw" });
     expect(latest.body).toMatchObject([
       {
         points: [
@@ -147,6 +151,90 @@ describe("history.get", () => {
         ],
       },
     ]);
+  });
+
+  it("rolls changes up into time-weighted 5-minute and hourly buckets", async () => {
+    registry.registerObject("mock", "meter", { name: "Meter" }, "meter");
+    registry.defineProperty("mock", "meter", "power", { type: "float", writable: false });
+    registry.defineProperty("mock", "meter", "relay", { type: "boolean", writable: false });
+    const h = Math.floor(start / hours(1)) * hours(1) - hours(3);
+    const emit = (at: number, property: string, value: number | boolean) => {
+      bus.emit({
+        type: "property_changed",
+        source: "object",
+        objectName: "meter",
+        pluginId: "mock",
+        objectId: "meter",
+        property,
+        oldValue: null,
+        newValue: value,
+        timestamp: iso(at),
+      });
+    };
+    emit(h, "power", 10);
+    emit(h + minutes(15), "power", 40);
+    emit(h + minutes(16), "power", 100);
+    emit(h + minutes(18), "power", 40);
+    emit(h + minutes(45), "power", 20);
+    emit(h, "relay", false);
+    emit(h + minutes(30), "relay", true);
+
+    // Buckets close on the recorder's next maintenance run, and a restart runs one.
+    await server.close();
+    await recorder.stop();
+    recorder = createHistoryRecorder(
+      home,
+      { enabled: true, rawRetentionDays: 14, fiveMinuteRetentionDays: 90, exclude: [], include: [] },
+      registry,
+      bus,
+    );
+    server = createHttpServer(registry, createPluginManager(registry, home), bus, { history: recorder });
+    port = await freePort();
+    await server.listen("127.0.0.1", port);
+
+    // 10 for 15m, 40 for 1m, 100 for 2m, 40 for 27m, 20 for 15m: 29.5, where a plain average gives 42.
+    // The next hour carries 20 forward, and no bucket precedes the first change.
+    const hourly = await get({ filter: "meter", from: h - hours(1), to: h + hours(1), resolution: "1h" });
+    expect(hourly.body).toMatchObject([
+      {
+        property: "power",
+        resolution: "1h",
+        points: [
+          [iso(h), 29.5, 10, 100],
+          [iso(h + hours(1)), 20, 20, 20],
+        ],
+      },
+      {
+        property: "relay",
+        resolution: "1h",
+        points: [
+          [iso(h), 0.5, 0, 1],
+          [iso(h + hours(1)), 1, 1, 1],
+        ],
+      },
+    ]);
+
+    const fiveMinute = await get({
+      filter: "meter.power",
+      from: h + minutes(10),
+      to: h + minutes(20),
+      resolution: "5m",
+    });
+    expect(fiveMinute.body).toMatchObject([
+      {
+        resolution: "5m",
+        points: [
+          [iso(h + minutes(10)), 10, 10, 10],
+          [iso(h + minutes(15)), 64, 40, 100],
+          [iso(h + minutes(20)), 40, 40, 40],
+        ],
+      },
+    ]);
+
+    // Auto stays raw while the range fits, then skips 5-minute buckets that would exceed the limit.
+    const range = { filter: "meter.power", from: h, to: h + hours(2) };
+    expect((await get(range)).body).toMatchObject([{ resolution: "raw" }]);
+    expect((await get({ ...range, limit: 3 })).body).toMatchObject([{ resolution: "1h", truncated: false }]);
   });
 
   it("rejects invalid requests and reports disabled history", async () => {

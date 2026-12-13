@@ -116,6 +116,7 @@ program
   .option("-s, --since <time>", "Range start: duration ago (30m, 24h, 7d) or ISO time", "24h")
   .option("-u, --until <time>", "Range end: duration ago or ISO time (default: now)")
   .option("-l, --limit <n>", "Maximum points per series", (v) => Number(v))
+  .option("-r, --resolution <res>", "raw, 5m, 1h, or auto (default: auto)")
   .action(async (filter: string | undefined, cmdOpts: HistoryOptions) => {
     await history(await resolveClientOpts(), filter, cmdOpts);
   });

@@ -6,6 +6,8 @@ export interface HistorySettings {
   enabled: boolean;
   /** Days to keep raw property changes. */
   rawRetentionDays: number;
+  /** Days to keep 5-minute buckets. Hourly buckets are kept forever. */
+  fiveMinuteRetentionDays: number;
   /** Property filters to skip, e.g. "*.rssi". */
   exclude: string[];
   /** Property filters to record even when excluded by default or by `exclude`. */
@@ -22,7 +24,7 @@ export interface Settings {
 const DEFAULT_SETTINGS: Settings = {
   server: { host: "127.0.0.1", port: 7331 },
   mcp: { enabled: false },
-  history: { enabled: true, rawRetentionDays: 14, exclude: [], include: [] },
+  history: { enabled: true, rawRetentionDays: 14, fiveMinuteRetentionDays: 90, exclude: [], include: [] },
   logLevel: "info",
 };
 

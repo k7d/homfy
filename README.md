@@ -164,7 +164,15 @@ When MCP is enabled, `server.host` must be `127.0.0.1`, `::1`, or `localhost`, a
 
 ## History
 
-Homfy records property changes to `history.db`, a SQLite file in the home directory, for charts and dashboards. Recording is on by default. Blob properties, the built-in clock, and `config.*` properties are skipped. Raw changes are kept for 14 days.
+Homfy records property changes to `history.db`, a SQLite file in the home directory, for charts and dashboards. Recording is on by default. Blob properties, the built-in clock, and `config.*` properties are skipped.
+
+Older history becomes coarser automatically. Every 5 minutes, numbers and booleans are rolled up into buckets that keep a time-weighted mean, min, and max. A value counts for as long as it held, so a burst of changes doesn't skew the mean. For booleans, the mean is the fraction of time the property was true. Strings and colors keep only their raw changes.
+
+| Tier      | Kept for (default) |
+| --------- | ------------------ |
+| Raw       | 14 days            |
+| 5 minutes | 90 days            |
+| Hourly    | Forever            |
 
 Tune it in `settings.json`. Filters use the same syntax as the CLI, matched against `objectName.property`:
 
@@ -173,6 +181,7 @@ Tune it in `settings.json`. Filters use the same syntax as the CLI, matched agai
   "history": {
     "enabled": true,
     "rawRetentionDays": 14,
+    "fiveMinuteRetentionDays": 90,
     "exclude": ["*.rssi"],
     "include": ["kitchenLight.config.host"]
   }
@@ -184,10 +193,15 @@ Tune it in `settings.json`. Filters use the same syntax as the CLI, matched agai
 Read history with the CLI, for example `homfy history '*.power' --since 7d`, or with `POST /api/history.get`:
 
 ```json
-{ "filter": "*.power", "from": "7d", "to": "2026-12-13T12:00:00Z", "limit": 10000 }
+{ "filter": "*.power", "from": "7d", "to": "2026-12-13T12:00:00Z", "limit": 10000, "resolution": "auto" }
 ```
 
-`from` and `to` take an ISO time, epoch milliseconds, or a duration back from now (`30m`, `24h`, `7d`, `2w`). They default to the last 24 hours. Each matching series lists `[time, value]` points, oldest first, and a value holds until the next point. The first point may come before `from`: it is the value at the start of the range. When a series has more than `limit` points in range, only the latest are returned and `truncated` is `true`.
+`from` and `to` take an ISO time, epoch milliseconds, or a duration back from now (`30m`, `24h`, `7d`, `2w`). They default to the last 24 hours. `resolution` is `raw`, `5m`, `1h`, or `auto` (the default), which picks the finest tier that still holds the whole range within `limit` points per series. Each series reports its `resolution`:
+
+- Raw series list `[time, value]` points, oldest first, and a value holds until the next point. The first point may come before `from`: it is the value at the start of the range.
+- Bucketed series list `[bucket start, mean, min, max]`. A bucket appears once it has closed, so the newest 5 minutes, or the newest hour, are only in raw data.
+
+When a series has more than `limit` points in range, only the latest are returned and `truncated` is `true`.
 
 ## License
 

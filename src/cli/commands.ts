@@ -230,10 +230,13 @@ export const run = async (opts: ClientOptions, name: string, rawArgs: string[]) 
   }
 };
 
+const formatNumber = (n: number | undefined) => String(Number(n?.toFixed(3)));
+
 export interface HistoryOptions {
   since?: string;
   until?: string;
   limit?: number;
+  resolution?: string;
 }
 
 export const history = async (opts: ClientOptions, filter?: string, historyOpts: HistoryOptions = {}) => {
@@ -242,10 +245,12 @@ export const history = async (opts: ClientOptions, filter?: string, historyOpts:
     from: historyOpts.since,
     to: historyOpts.until,
     limit: historyOpts.limit,
+    resolution: historyOpts.resolution,
   })) as Array<{
     objectName: string;
     property: string;
-    points: Array<[string, unknown]>;
+    resolution: string;
+    points: Array<[string, unknown, number?, number?]>;
     truncated: boolean;
   }>;
 
@@ -261,10 +266,15 @@ export const history = async (opts: ClientOptions, filter?: string, historyOpts:
 
   for (const [i, s] of series.entries()) {
     if (i > 0) console.log();
-    const note = s.truncated ? gray(` (latest ${s.points.length} points)`) : "";
-    console.log(`${black(`${s.objectName}.${s.property}`)}${note}`);
-    for (const [time, value] of s.points) {
-      console.log(`  ${gray(formatTimestamp(time))}  ${formatValue(value)}`);
+    const notes = [s.resolution === "raw" ? "" : `${s.resolution} buckets`];
+    if (s.truncated) notes.push(`latest ${s.points.length} points`);
+    const note = notes.filter(Boolean).join(", ");
+    console.log(`${black(`${s.objectName}.${s.property}`)}${note ? gray(` (${note})`) : ""}`);
+    for (const [time, value, min, max] of s.points) {
+      // Buckets show the time-weighted mean with its range.
+      const range = min === undefined ? "" : gray(`  ${formatNumber(min)} … ${formatNumber(max)}`);
+      const shown = typeof value === "number" && min !== undefined ? formatNumber(value) : value;
+      console.log(`  ${gray(formatTimestamp(time))}  ${formatValue(shown)}${range}`);
     }
   }
 };
