@@ -19,6 +19,8 @@ export interface Settings {
   mcp: { enabled: boolean };
   history: HistorySettings;
   logLevel: string;
+  /** Used by the CLI on another machine: an API token from `homfy token create`. */
+  client?: { token?: string };
 }
 
 const DEFAULT_SETTINGS: Settings = {

@@ -11,6 +11,7 @@
 - `statistics` hint on property definitions. History buckets for `total` properties, such as energy meters, keep the increase and handle counter resets; `none` keeps only raw changes.
 - Web UI at `/` with live values, property controls, actions, renaming and history charts.
 - Users with `admin` and `member` roles, managed with `homfy user`. Once a user exists, the web UI and clients on other machines need a login session, so the UI can be used from other devices; local clients without a browser `Origin`, such as the CLI, keep full access. Members can't rename objects or change settings.
+- API tokens for clients on other machines, managed with `homfy token`. The CLI sends one from `HOMFY_TOKEN` or `client.token` in settings.json.
 
 ### Fixed
 

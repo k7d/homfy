@@ -97,7 +97,7 @@ trigger({
 ~/.homfy/
 ├── settings.json       # Server settings (port, host, MCP, history)
 ├── history.db          # Recorded property history (SQLite)
-├── users.json          # Users who can log in (password hashes)
+├── users.json          # Users who can log in (password and API token hashes)
 ├── sessions.json       # Login sessions
 ├── plugins/            # Plugin files (.ts)
 ├── scripts/            # Automation scripts (.ts)
@@ -133,7 +133,28 @@ homfy user remove bob
 
 Once a user exists, the web UI asks for a login, and every client except local ones needs a session. Members can view everything, control devices, and run actions. Admins can also rename objects and change `config.*` settings. Clients on the same machine that send no browser `Origin`, such as the CLI, scripts, and local MCP clients, keep full access without logging in.
 
-To reach the UI from other devices, set `server.host` to `0.0.0.0` (or the machine's address) in `settings.json` and restart. Sessions last 30 days in an HttpOnly cookie. Changing a password or removing a user ends their sessions, including open live-update streams within 30 seconds. Homfy serves plain HTTP, so passwords cross your network unencrypted: for anything beyond a trusted home network, put Homfy behind a reverse proxy with HTTPS, or use a VPN such as Tailscale. The CLI does not support logging in, so it only works on the machine running Homfy once users exist.
+To reach the UI from other devices, set `server.host` to `0.0.0.0` (or the machine's address) in `settings.json` and restart. Sessions last 30 days in an HttpOnly cookie. Changing a password or removing a user ends their sessions, including open live-update streams within 30 seconds. Homfy serves plain HTTP, so passwords cross your network unencrypted: for anything beyond a trusted home network, put Homfy behind a reverse proxy with HTTPS, or use a VPN such as Tailscale.
+
+### API tokens
+
+The CLI on another machine authenticates with an API token. Create one on the machine running Homfy; it acts as that user, with their role, and is shown only once:
+
+```sh
+homfy token create bob --name laptop
+homfy token list
+homfy token revoke <id>
+```
+
+On the other machine, set `HOMFY_TOKEN`, or point that machine's `~/.homfy/settings.json` at the server:
+
+```json
+{
+  "server": { "host": "homfy.lan", "port": 7331 },
+  "client": { "token": "homfy_..." }
+}
+```
+
+Other HTTP clients send the token as `Authorization: Bearer <token>`. Homfy stores only a hash of each token. Revoking a token or removing its user takes effect on the next request, and ends open live-update streams within 30 seconds.
 
 To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
 

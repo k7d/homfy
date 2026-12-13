@@ -10,12 +10,22 @@ import { promisify } from "node:util";
 
 export type Role = "admin" | "member";
 
+export interface ApiToken {
+  id: string;
+  /** What the token is for, such as the machine it is used on. */
+  name: string;
+  /** SHA-256 of the token; the token itself is only shown once, when created. */
+  hash: string;
+  createdAt: string;
+}
+
 export interface User {
   name: string;
   role: Role;
   /** scrypt:<N>:<r>:<p>:<salt>:<hash>, base64 salt and hash. */
   passwordHash: string;
   createdAt: string;
+  tokens?: ApiToken[];
 }
 
 export interface SessionUser {
@@ -120,6 +130,32 @@ export const setPassword = async (baseDir: string, name: string, password: strin
   writeUsers(baseDir, users);
 };
 
+/** Create an API token that acts as the user. Returns the token, which is not stored. */
+export const createToken = (baseDir: string, userName: string, name: string) => {
+  const users = readUsers(baseDir);
+  const user = users.find((u) => u.name === userName);
+  if (!user) throw new Error(`No such user: ${userName}`);
+  const id = randomBytes(4).toString("hex");
+  // The prefix lets secret scanners recognise leaked tokens.
+  const token = `homfy_${randomBytes(32).toString("base64url")}`;
+  user.tokens = [...(user.tokens ?? []), { id, name, hash: sha256(token), createdAt: new Date().toISOString() }];
+  writeUsers(baseDir, users);
+  return { id, token };
+};
+
+export const listTokens = (baseDir: string) =>
+  readUsers(baseDir).flatMap((u) =>
+    (u.tokens ?? []).map(({ id, name, createdAt }) => ({ id, user: u.name, role: u.role, name, createdAt })),
+  );
+
+export const revokeToken = (baseDir: string, id: string) => {
+  const users = readUsers(baseDir);
+  const user = users.find((u) => u.tokens?.some((t) => t.id === id));
+  if (!user) throw new Error(`No such token: ${id}`);
+  user.tokens = user.tokens!.filter((t) => t.id !== id);
+  writeUsers(baseDir, users);
+};
+
 // ── Server-side authentication ──────────────────────────────
 
 export interface Auth {
@@ -129,19 +165,23 @@ export interface Auth {
   login(name: string, password: string): Promise<{ token: string; user: SessionUser; maxAge: number } | undefined>;
   logout(token: string): void;
   sessionUser(token: string | undefined): SessionUser | undefined;
+  /** The user an API token acts as, or undefined if it is unknown or revoked. */
+  tokenUser(token: string): SessionUser | undefined;
 }
 
 export const createAuth = (baseDir: string): Auth => {
   const sessionsPath = join(baseDir, "sessions.json");
   let users: User[] = [];
-  let usersMtime = -1;
+  let usersVersion = "";
 
-  // Pick up users added or changed by the CLI while the server runs.
+  // Pick up users added or changed by the CLI while the server runs. Every write replaces the file, so
+  // its inode changes even when the modification time's resolution is too coarse to tell.
   const currentUsers = () => {
-    const mtime = existsSync(usersPath(baseDir)) ? statSync(usersPath(baseDir)).mtimeMs : 0;
-    if (mtime !== usersMtime) {
+    const stat = existsSync(usersPath(baseDir)) ? statSync(usersPath(baseDir)) : undefined;
+    const version = stat ? `${stat.mtimeMs}:${stat.ino}:${stat.size}` : "";
+    if (version !== usersVersion) {
       users = readUsers(baseDir);
-      usersMtime = mtime;
+      usersVersion = version;
     }
     return users;
   };
@@ -187,6 +227,12 @@ export const createAuth = (baseDir: string): Auth => {
       const user = session && currentUsers().find((u) => u.name === session.name);
       if (!user || sha256(user.passwordHash) !== session!.credential) return undefined;
       return { name: user.name, role: user.role };
+    },
+
+    tokenUser(token) {
+      const hash = sha256(token);
+      const user = currentUsers().find((u) => u.tokens?.some((t) => t.hash === hash));
+      return user && { name: user.name, role: user.role };
     },
   };
 };

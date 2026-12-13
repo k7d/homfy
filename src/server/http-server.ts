@@ -24,7 +24,11 @@ const SESSION_COOKIE = "homfy_session";
 // Reachable without a session, so the UI can find out whether to show its login form.
 const OPEN_PATHS = new Set(["/api/health-check", "/api/auth.me", "/api/auth.login", "/api/auth.logout"]);
 
-type Env = { Bindings: HttpBindings; Variables: { user?: SessionUser; role?: Role } };
+type Env = {
+  Bindings: HttpBindings;
+  /** `stillValid` re-checks the session or API token the request was made with. */
+  Variables: { user?: SessionUser; role?: Role; stillValid?: () => boolean };
+};
 
 /**
  * A request without an Origin header from this machine, such as the CLI or a script. In-process
@@ -196,11 +200,17 @@ export const createHttpServer = (
       throw new HTTPException(403, { message: `Origin not allowed: ${origin}` });
     }
     const local = isLocalClient(c);
-    const user = authEnabled ? auth!.sessionUser(getCookie(c, SESSION_COOKIE)) : undefined;
+    // API tokens are for clients outside a browser, such as the CLI on another machine.
+    const bearer = /^Bearer (\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    const cookie = getCookie(c, SESSION_COOKIE);
+    const lookup = () => (bearer ? auth!.tokenUser(bearer) : auth!.sessionUser(cookie));
+    const user = authEnabled ? lookup() : undefined;
+    if (authEnabled && bearer && !user) throw new HTTPException(401, { message: "Invalid or revoked API token" });
     if (authEnabled && !local && !user && !OPEN_PATHS.has(c.req.path)) {
       throw new HTTPException(401, { message: "Login required" });
     }
     c.set("user", user);
+    if (user) c.set("stillValid", () => lookup() !== undefined);
     c.set("role", !authEnabled || local ? "admin" : user?.role);
     await next();
   });
@@ -504,11 +514,11 @@ export const createHttpServer = (
       writer.close().catch(() => {});
     };
 
-    // Send keepalive comment every 30s to detect dead connections. A stream opened with a login session
-    // ends once that session does (logout, password change, removed user); the client then sees 401.
-    const token = c.get("user") ? getCookie(c, SESSION_COOKIE) : undefined;
+    // Send keepalive comment every 30s to detect dead connections. A stream opened with a session or
+    // API token ends once that credential does (logout, password change, revoked token, removed user).
+    const stillValid = c.get("stillValid");
     const keepalive = setInterval(() => {
-      if (token && !auth?.sessionUser(token)) stop();
+      if (stillValid && !stillValid()) stop();
       else write(": keepalive\n\n");
     }, 30_000);
 

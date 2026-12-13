@@ -8,17 +8,20 @@ export interface ClientOptions {
   host: string;
   port: number;
   json: boolean;
+  /** API token for a Homfy on another machine, from `homfy token create`. */
+  token?: string;
 }
+
+const headers = (opts: ClientOptions) => ({
+  "Content-Type": "application/json",
+  ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+});
 
 const rpc = async (opts: ClientOptions, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
   const url = `http://${opts.host}:${opts.port}/api/${method}`;
   let res: Response;
   try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
+    res = await fetch(url, { method: "POST", headers: headers(opts), body: JSON.stringify(params) });
   } catch {
     throw new Error(`Cannot connect to Homfy server at ${opts.host}:${opts.port}. Is it running?`);
   }
@@ -31,6 +34,11 @@ const rpc = async (opts: ClientOptions, method: string, params: Record<string, u
     throw new Error(`Unexpected error: ${body}`);
   }
 
+  if (res.status === 401 && !opts.token) {
+    throw new Error(
+      "This Homfy requires a login. Create a token on the Homfy machine with `homfy token create <user>`, then set HOMFY_TOKEN or client.token in settings.json.",
+    );
+  }
   if (!res.ok) {
     throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
   }
@@ -325,7 +333,7 @@ export const watch = async (opts: ClientOptions, filter?: string, watchOpts: Wat
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: headers(opts),
         body: JSON.stringify(filter ? { filter } : {}),
         signal: controller.signal,
       });

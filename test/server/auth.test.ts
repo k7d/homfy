@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventBus } from "../../src/core/events.js";
 import { createObjectRegistry } from "../../src/core/registry.js";
-import { addUser, createAuth, setPassword } from "../../src/core/users.js";
+import { addUser, createAuth, createToken, revokeToken, setPassword } from "../../src/core/users.js";
 import { createPluginManager } from "../../src/plugins/plugin-manager.js";
 import { createHttpServer, type HomfyServer } from "../../src/server/http-server.js";
 
@@ -148,6 +148,31 @@ describe("logins", () => {
     await addUser(home, "alice", "correct horse", "admin");
     expect((await post("/api/objects.list")).status).toBe(200);
     expect((await post("/api/auth.me")).body).toEqual({ authRequired: true, user: null, role: "admin" });
+  });
+
+  it("rejects an unknown API token, even from this machine", async () => {
+    await addUser(home, "alice", "correct horse", "admin");
+    expect((await post("/api/objects.list", { headers: { Authorization: "Bearer homfy_bogus" } })).status).toBe(401);
+  });
+
+  it.skipIf(!lanAddress)("accepts API tokens from other machines, with their user's role, until revoked", async () => {
+    await addUser(home, "alice", "correct horse", "admin");
+    await addUser(home, "bob", "battery staple", "member");
+    const { id, token } = createToken(home, "bob", "laptop");
+    const remote = { address: lanAddress, headers: { Authorization: `Bearer ${token}` } };
+
+    expect((await post("/api/auth.me", remote)).body).toEqual({
+      authRequired: true,
+      user: { name: "bob", role: "member" },
+      role: "member",
+    });
+    const setBrightness = { filter: "kitchenLamp.brightness", value: 40 };
+    expect((await post("/api/props.set", { ...remote, body: setBrightness })).status).toBe(200);
+    const rename = { oldName: "kitchenLamp", newName: "lamp" };
+    expect((await post("/api/objects.rename", { ...remote, body: rename })).status).toBe(403);
+
+    revokeToken(home, id);
+    expect((await post("/api/objects.list", remote)).status).toBe(401);
   });
 
   it.skipIf(!lanAddress)("requires a session from clients on other machines", async () => {

@@ -21,7 +21,7 @@ import {
   type WatchOptions,
 } from "./commands.js";
 import { install, uninstall, update } from "./install.js";
-import { userAdd, userList, userPasswd, userRemove } from "./users.js";
+import { tokenCreate, tokenList, tokenRevoke, userAdd, userList, userPasswd, userRemove } from "./users.js";
 
 const DEFAULT_HOST = "localhost";
 const DEFAULT_PORT = 7331;
@@ -56,6 +56,7 @@ const resolveClientOpts = async (): Promise<ClientOptions> => {
     host: opts.host ?? settings.server.host ?? DEFAULT_HOST,
     port: opts.port ? Number(opts.port) : (settings.server.port ?? DEFAULT_PORT),
     json: opts.json ?? false,
+    token: process.env.HOMFY_TOKEN || settings.client?.token,
   };
 };
 
@@ -157,6 +158,24 @@ userCmd
   .command("list")
   .description("List users")
   .action(() => userList(resolveHome(), program.opts().json ?? false));
+
+const tokenCmd = program.command("token").description("Manage API tokens for clients on other machines");
+
+tokenCmd
+  .command("create <user>")
+  .description("Create a token that acts as the user; shown once")
+  .option("-n, --name <name>", "What the token is for, such as the machine using it", "cli")
+  .action((user: string, cmdOpts: { name: string }) => tokenCreate(resolveHome(), user, cmdOpts.name));
+
+tokenCmd
+  .command("list")
+  .description("List tokens")
+  .action(() => tokenList(resolveHome(), program.opts().json ?? false));
+
+tokenCmd
+  .command("revoke <id>")
+  .description("Revoke a token")
+  .action((id: string) => tokenRevoke(resolveHome(), id));
 
 program
   .command("install <source>")

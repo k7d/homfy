@@ -1,7 +1,16 @@
 // `homfy user …` commands. They edit users.json directly, so they work whether or not the server runs.
 
 import { createInterface } from "node:readline";
-import { addUser, readUsers, removeUser, setPassword, type Role } from "../core/users.js";
+import {
+  addUser,
+  createToken,
+  listTokens,
+  readUsers,
+  removeUser,
+  revokeToken,
+  setPassword,
+  type Role,
+} from "../core/users.js";
 
 /** Read a password without echoing it, or the first line of stdin when it is not a terminal. */
 const readPassword = (prompt: string): Promise<string> => {
@@ -79,4 +88,29 @@ export const userList = (home: string, json: boolean) => {
     return;
   }
   for (const u of users) console.log(`${u.name}  ${u.role}`);
+};
+
+export const tokenCreate = (home: string, user: string, name: string) => {
+  const { id, token } = createToken(home, user, name);
+  console.log(`Created token ${id} for ${user}. It is shown only once:\n\n  ${token}\n`);
+  console.log("On the other machine, set HOMFY_TOKEN, or add it to that machine's ~/.homfy/settings.json:");
+  console.log(`  { "server": { "host": "<this machine>", "port": 7331 }, "client": { "token": "${token}" } }`);
+};
+
+export const tokenList = (home: string, json: boolean) => {
+  const tokens = listTokens(home);
+  if (json) {
+    console.log(JSON.stringify(tokens));
+    return;
+  }
+  if (tokens.length === 0) {
+    console.log("No tokens. Create one with: homfy token create <user>");
+    return;
+  }
+  for (const t of tokens) console.log(`${t.id}  ${t.user} (${t.role})  ${t.name}  ${t.createdAt.slice(0, 10)}`);
+};
+
+export const tokenRevoke = (home: string, id: string) => {
+  revokeToken(home, id);
+  console.log(`Revoked token ${id}`);
 };
