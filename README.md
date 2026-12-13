@@ -119,6 +119,8 @@ trigger({
 
 Without users, the UI only works on the machine running Homfy: the API rejects browser requests from other addresses. To use it from a phone or another computer, add users and bind Homfy to your network.
 
+To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
+
 ## Users
 
 Add an admin first, then other users. The commands prompt for a password, or read it from stdin:
@@ -137,47 +139,47 @@ To reach the UI from other devices, set `server.host` to `0.0.0.0` (or the machi
 
 ### API tokens
 
-The CLI on another machine authenticates with an API token. Create one on the machine running Homfy; it acts as that user, with their role, and is shown only once:
+The CLI on another machine authenticates with an API token, which acts as its user, with their role. The easiest way to get one is to log in from that machine:
 
 ```sh
-homfy token create bob --name laptop
+homfy login bob --host homfy.lan --port 7331   # prompts for bob's password
+homfy get kitchenLight                          # later commands reuse the saved login
+homfy logout                                    # revokes the token on the server
+```
+
+`homfy login` saves the server address and token under `client` in that machine's `settings.json`, readable only by your account. `client` is separate from `server`, which is where `homfy serve` listens.
+
+You can also create tokens on the machine running Homfy, for scripts or other tools. They are shown only once:
+
+```sh
+homfy token create bob --name backup-script
 homfy token list
 homfy token revoke <id>
 ```
 
-On the other machine, set `HOMFY_TOKEN`, or point that machine's `~/.homfy/settings.json` at the server:
-
-```json
-{
-  "server": { "host": "homfy.lan", "port": 7331 },
-  "client": { "token": "homfy_..." }
-}
-```
-
-Other HTTP clients send the token as `Authorization: Bearer <token>`. Homfy stores only a hash of each token. Revoking a token or removing its user takes effect on the next request, and ends open live-update streams within 30 seconds.
-
-To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
+Set such a token as `HOMFY_TOKEN`, or as `client.token` in `settings.json`. Other HTTP clients send the token as `Authorization: Bearer <token>`. Homfy stores only a hash of each token. Revoking a token or removing its user takes effect on the next request, and ends open live-update streams within 30 seconds.
 
 ## HTTP API
 
 All endpoints are `POST` with JSON bodies, RPC-style:
 
-| Endpoint         | Description                                     |
-| ---------------- | ----------------------------------------------- |
-| `health-check`   | Server status and uptime                        |
-| `plugins.list`   | List loaded plugins                             |
-| `objects.list`   | List all objects with properties                |
-| `objects.get`    | Get a single object                             |
-| `objects.rename` | Rename an object                                |
-| `props.get`      | Get a property value                            |
-| `props.set`      | Set a writable property                         |
-| `props.watch`    | SSE stream for property changes                 |
-| `actions.list`   | List available actions                          |
-| `actions.run`    | Invoke an action                                |
-| `history.get`    | Recorded property changes                       |
-| `auth.me`        | Whether login is required, and who is logged in |
-| `auth.login`     | Log in and set the session cookie               |
-| `auth.logout`    | End the current session                         |
+| Endpoint         | Description                                           |
+| ---------------- | ----------------------------------------------------- |
+| `health-check`   | Server status and uptime                              |
+| `plugins.list`   | List loaded plugins                                   |
+| `objects.list`   | List all objects with properties                      |
+| `objects.get`    | Get a single object                                   |
+| `objects.rename` | Rename an object                                      |
+| `props.get`      | Get a property value                                  |
+| `props.set`      | Set a writable property                               |
+| `props.watch`    | SSE stream for property changes                       |
+| `actions.list`   | List available actions                                |
+| `actions.run`    | Invoke an action                                      |
+| `history.get`    | Recorded property changes                             |
+| `auth.me`        | Whether login is required, and who is logged in       |
+| `auth.login`     | Log in and set the session cookie                     |
+| `auth.token`     | Trade a name and password for an API token            |
+| `auth.logout`    | End the current session, or revoke the API token used |
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 

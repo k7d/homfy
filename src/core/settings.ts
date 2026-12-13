@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -14,13 +14,23 @@ export interface HistorySettings {
   include: string[];
 }
 
+export interface ClientSettings {
+  host?: string;
+  port?: number;
+  /** API token from `homfy login` or `homfy token create`. */
+  token?: string;
+}
+
 export interface Settings {
   server: { host: string; port: number };
   mcp: { enabled: boolean };
   history: HistorySettings;
   logLevel: string;
-  /** Used by the CLI on another machine: an API token from `homfy token create`. */
-  client?: { token?: string };
+  /**
+   * Used by the CLI to reach a Homfy on another machine, written by `homfy login`. Kept apart from
+   * `server`, which is where `homfy serve` listens.
+   */
+  client?: ClientSettings;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +75,19 @@ export const loadSettings = async (baseDir: string): Promise<Settings> => {
     await writeFile(settingsPath, JSON.stringify(DEFAULT_SETTINGS, null, 2) + "\n");
     return { ...DEFAULT_SETTINGS };
   }
+};
+
+/** Replace the `client` section of settings.json, leaving the rest of the file as it is. */
+export const writeClientSettings = async (baseDir: string, client: ClientSettings | undefined): Promise<void> => {
+  const settingsPath = join(baseDir, "settings.json");
+  const raw = await readFile(settingsPath, "utf-8").catch(() => "{}");
+  const settings = JSON.parse(raw) as Record<string, unknown>;
+  if (client) settings.client = client;
+  else delete settings.client;
+  await mkdir(baseDir, { recursive: true });
+  // The file may now hold a token, so only its owner can read it.
+  await writeFile(settingsPath, JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 });
+  await chmod(settingsPath, 0o600);
 };
 
 /** Read-only version — returns defaults if settings.json doesn't exist. */

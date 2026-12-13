@@ -10,6 +10,8 @@ import { setColorEnabled } from "./color.js";
 import {
   get,
   history,
+  login,
+  logout,
   plugins,
   rename,
   run,
@@ -21,7 +23,16 @@ import {
   type WatchOptions,
 } from "./commands.js";
 import { install, uninstall, update } from "./install.js";
-import { tokenCreate, tokenList, tokenRevoke, userAdd, userList, userPasswd, userRemove } from "./users.js";
+import {
+  readPassword,
+  tokenCreate,
+  tokenList,
+  tokenRevoke,
+  userAdd,
+  userList,
+  userPasswd,
+  userRemove,
+} from "./users.js";
 
 const DEFAULT_HOST = "localhost";
 const DEFAULT_PORT = 7331;
@@ -53,8 +64,8 @@ const resolveClientOpts = async (): Promise<ClientOptions> => {
   const opts = program.opts();
   const settings = await readSettings(resolveHome());
   return {
-    host: opts.host ?? settings.server.host ?? DEFAULT_HOST,
-    port: opts.port ? Number(opts.port) : (settings.server.port ?? DEFAULT_PORT),
+    host: opts.host ?? settings.client?.host ?? settings.server.host ?? DEFAULT_HOST,
+    port: opts.port ? Number(opts.port) : (settings.client?.port ?? settings.server.port ?? DEFAULT_PORT),
     json: opts.json ?? false,
     token: process.env.HOMFY_TOKEN || settings.client?.token,
   };
@@ -158,6 +169,22 @@ userCmd
   .command("list")
   .description("List users")
   .action(() => userList(resolveHome(), program.opts().json ?? false));
+
+program
+  .command("login <user>")
+  .description("Log in to a Homfy, usually on another machine (use --host and --port), and save an API token")
+  .action(async (user: string) => {
+    const opts = await resolveClientOpts();
+    await login(opts, resolveHome(), user, await readPassword("Password: "));
+  });
+
+program
+  .command("logout")
+  .description("Revoke and forget the saved API token")
+  .action(async () => {
+    const settings = await readSettings(resolveHome());
+    await logout(await resolveClientOpts(), resolveHome(), settings.client?.host);
+  });
 
 const tokenCmd = program.command("token").description("Manage API tokens for clients on other machines");
 

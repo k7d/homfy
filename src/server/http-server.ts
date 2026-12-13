@@ -22,7 +22,13 @@ const LOCALHOST_ORIGIN_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const SESSION_COOKIE = "homfy_session";
 // Reachable without a session, so the UI can find out whether to show its login form.
-const OPEN_PATHS = new Set(["/api/health-check", "/api/auth.me", "/api/auth.login", "/api/auth.logout"]);
+const OPEN_PATHS = new Set([
+  "/api/health-check",
+  "/api/auth.me",
+  "/api/auth.login",
+  "/api/auth.token",
+  "/api/auth.logout",
+]);
 
 type Env = {
   Bindings: HttpBindings;
@@ -248,9 +254,29 @@ export const createHttpServer = (
     return c.json({ user: session.user });
   });
 
+  // `homfy login`: trade a name and password for an API token, which the CLI keeps.
+  app.post("/api/auth.token", async (c) => {
+    if (!auth?.enabled()) throw new HTTPException(404, { message: "No users are configured" });
+    const { name, password, label } = await c.req
+      .json<{ name?: unknown; password?: unknown; label?: unknown }>()
+      .catch(() => ({}) as Record<string, undefined>);
+    const created =
+      typeof name === "string" && typeof password === "string"
+        ? await auth.createToken(name, password, typeof label === "string" && label ? label.slice(0, 64) : "cli")
+        : undefined;
+    if (!created) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      throw new HTTPException(401, { message: "Wrong user name or password" });
+    }
+    return c.json(created);
+  });
+
   app.post("/api/auth.logout", (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     if (token) auth?.logout(token);
+    // `homfy logout` revokes the API token it logged in with.
+    const bearer = /^Bearer (\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    if (bearer && c.get("user")) auth?.revokeToken(bearer);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return c.json({ ok: true });
   });

@@ -148,6 +148,16 @@ export const listTokens = (baseDir: string) =>
     (u.tokens ?? []).map(({ id, name, createdAt }) => ({ id, user: u.name, role: u.role, name, createdAt })),
   );
 
+/** Revoke the token with this value. Returns whether it existed. */
+export const revokeTokenValue = (baseDir: string, token: string) => {
+  const hash = sha256(token);
+  const id = listTokenHashes(baseDir).find((t) => t.hash === hash)?.id;
+  if (id) revokeToken(baseDir, id);
+  return id !== undefined;
+};
+
+const listTokenHashes = (baseDir: string) => readUsers(baseDir).flatMap((u) => u.tokens ?? []);
+
 export const revokeToken = (baseDir: string, id: string) => {
   const users = readUsers(baseDir);
   const user = users.find((u) => u.tokens?.some((t) => t.id === id));
@@ -164,6 +174,9 @@ export interface Auth {
   /** Returns a session token, or undefined for a wrong name or password. */
   login(name: string, password: string): Promise<{ token: string; user: SessionUser; maxAge: number } | undefined>;
   logout(token: string): void;
+  /** Create an API token for a user who proves their password, as `homfy login` does. */
+  createToken(name: string, password: string, label: string): Promise<{ token: string; user: SessionUser } | undefined>;
+  revokeToken(token: string): void;
   sessionUser(token: string | undefined): SessionUser | undefined;
   /** The user an API token acts as, or undefined if it is unknown or revoked. */
   tokenUser(token: string): SessionUser | undefined;
@@ -212,6 +225,18 @@ export const createAuth = (baseDir: string): Auth => {
       });
       saveSessions();
       return { token, user: { name: user.name, role: user.role }, maxAge };
+    },
+
+    async createToken(name, password, label) {
+      const user = currentUsers().find((u) => u.name === name);
+      const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+      if (!user || !ok) return undefined;
+      const { token } = createToken(baseDir, user.name, label);
+      return { token, user: { name: user.name, role: user.role } };
+    },
+
+    revokeToken(token) {
+      revokeTokenValue(baseDir, token);
     },
 
     logout(token) {

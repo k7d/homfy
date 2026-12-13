@@ -1,5 +1,7 @@
 import type { HomfyEvent } from "../core/events.js";
 import type { PropertyValue } from "../core/types.js";
+import { hostname } from "node:os";
+import { writeClientSettings } from "../core/settings.js";
 import { black, blue, gray, green, lightGray, orange, purple, red } from "./color.js";
 
 // ── HTTP client for CLI → Server communication ──────────────
@@ -34,10 +36,8 @@ const rpc = async (opts: ClientOptions, method: string, params: Record<string, u
     throw new Error(`Unexpected error: ${body}`);
   }
 
-  if (res.status === 401 && !opts.token) {
-    throw new Error(
-      "This Homfy requires a login. Create a token on the Homfy machine with `homfy token create <user>`, then set HOMFY_TOKEN or client.token in settings.json.",
-    );
+  if (res.status === 401 && !opts.token && !method.startsWith("auth.")) {
+    throw new Error("This Homfy requires a login. Run `homfy login <user>`, or set HOMFY_TOKEN.");
   }
   if (!res.ok) {
     throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
@@ -239,6 +239,37 @@ export const run = async (opts: ClientOptions, name: string, rawArgs: string[]) 
 };
 
 const formatNumber = (n: number | undefined) => String(Number(n?.toFixed(3)));
+
+/** Trade a name and password for an API token, and save it with the server address for later commands. */
+export const login = async (opts: ClientOptions, home: string, name: string, password: string) => {
+  const { token, user } = (await rpc({ ...opts, token: undefined }, "auth.token", {
+    name,
+    password,
+    label: `login from ${hostname()}`,
+  })) as { token: string; user: { name: string; role: string } };
+  await writeClientSettings(home, { host: opts.host, port: opts.port, token });
+  if (opts.json) {
+    console.log(JSON.stringify({ user, host: opts.host, port: opts.port }));
+    return;
+  }
+  console.log(`Logged in to ${opts.host}:${opts.port} as ${user.name} (${user.role})`);
+};
+
+/** Revoke the saved token on the server, then forget it. */
+export const logout = async (opts: ClientOptions, home: string, savedHost: string | undefined) => {
+  if (!opts.token) {
+    console.log("Not logged in");
+    return;
+  }
+  try {
+    await rpc(opts, "auth.logout");
+  } catch (e) {
+    console.error(`Could not revoke the token on the server (${(e as Error).message}); forgetting it anyway`);
+  }
+  // Keep the server address so `homfy login` can reuse it.
+  await writeClientSettings(home, savedHost ? { host: opts.host, port: opts.port } : undefined);
+  if (!opts.json) console.log("Logged out");
+};
 
 export interface HistoryOptions {
   since?: string;

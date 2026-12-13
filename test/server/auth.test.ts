@@ -175,6 +175,21 @@ describe("logins", () => {
     expect((await post("/api/objects.list", remote)).status).toBe(401);
   });
 
+  it.skipIf(!lanAddress)("trades a password for an API token, which logout revokes", async () => {
+    await addUser(home, "bob", "battery staple", "member");
+    const requestToken = (password: string) =>
+      post("/api/auth.token", { address: lanAddress, body: { name: "bob", password, label: "laptop" } });
+    expect((await requestToken("wrong password")).status).toBe(401);
+
+    const created = await requestToken("battery staple");
+    expect(created.body).toMatchObject({ user: { name: "bob", role: "member" } });
+    const remote = { address: lanAddress, headers: { Authorization: `Bearer ${String(created.body.token)}` } };
+    expect((await post("/api/objects.list", remote)).status).toBe(200);
+
+    await post("/api/auth.logout", remote);
+    expect((await post("/api/objects.list", remote)).status).toBe(401);
+  });
+
   it.skipIf(!lanAddress)("requires a session from clients on other machines", async () => {
     await addUser(home, "alice", "correct horse", "admin");
     expect((await post("/api/objects.list", { address: lanAddress })).status).toBe(401);

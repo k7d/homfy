@@ -13,7 +13,7 @@ import {
 } from "../core/users.js";
 
 /** Read a password without echoing it, or the first line of stdin when it is not a terminal. */
-const readPassword = (prompt: string): Promise<string> => {
+export const readPassword = (prompt: string): Promise<string> => {
   const stdin = process.stdin;
   if (!stdin.isTTY) {
     return new Promise((resolve) => {
