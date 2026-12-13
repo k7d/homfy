@@ -240,7 +240,9 @@ program
     await update(pluginDir, name, { json: opts.json ?? false });
   });
 
-program.parseAsync().catch((err) => {
+// Always parse as a Node script: under Electron (ELECTRON_RUN_AS_NODE, as the Homfy app runs it), Commander
+// would otherwise treat the script path as a command.
+program.parseAsync(process.argv, { from: "node" }).catch((err) => {
   if (program.opts().json) {
     console.log(JSON.stringify({ error: err.message }));
   } else {

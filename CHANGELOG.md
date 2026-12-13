@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- The CLI parses its arguments correctly when run by Electron with `ELECTRON_RUN_AS_NODE`, as the Homfy app does.
 - Reject HTTP API requests from non-localhost browser origins, and from non-localhost Host headers on loopback binds, so web pages can no longer control devices through `/api`.
 - Upgrade HTTP server and test dependencies to patched versions and refresh the standalone dependency lockfile.
 
