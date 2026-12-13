@@ -28,8 +28,9 @@
   },
   "scripts": {
     "clean": "shx rm -rf dist",
-    "build": "tsgo  && shx chmod +x dist/cli/main.js",
+    "build": "tsgo && tsgo -p ui && vite build --config ui/vite.config.ts && shx chmod +x dist/cli/main.js",
     "dev": "tsgo --watch --preserveWatchOutput",
+    "dev:ui": "vite --config ui/vite.config.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -44,9 +45,16 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "^22.13.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@typescript/native-preview": "^7.0.0-dev.20260305.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "shx": "^0.4.0",
     "typescript": "^5.9.3",
+    "uplot": "^1.6.32",
+    "vite": "^8.4.2",
     "vitest": "^4.1.12"
   },
   "engines": {

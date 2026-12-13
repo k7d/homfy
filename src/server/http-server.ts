@@ -1,8 +1,11 @@
 import { serve, type ServerType } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { localhostHostValidation, localhostOriginValidation } from "@modelcontextprotocol/hono";
 import type { ErrorHandler, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { EventBus, HomfyEvent } from "../core/events.js";
 import { filterProps, matchesFilter } from "../core/filter.js";
 import { isValidName } from "../core/names.js";
@@ -13,6 +16,9 @@ import type { PluginManager } from "../plugins/plugin-manager.js";
 import { createMcpEndpoint } from "./mcp.js";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"];
+
+// The web UI, built by `npm run build` next to the compiled server (absent when running from source).
+const UI_DIR = fileURLToPath(new URL("../ui", import.meta.url));
 
 // ── Middleware ───────────────────────────────────────────────
 
@@ -428,6 +434,8 @@ export const createHttpServer = (
 
   const mcp = options.mcp ? createMcpEndpoint(app) : undefined;
   if (mcp) app.route("/mcp", mcp.app);
+
+  if (existsSync(UI_DIR)) app.get("/*", serveStatic({ root: UI_DIR }));
 
   let serverInstance: ServerType | null = null;
 

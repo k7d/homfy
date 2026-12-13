@@ -9,6 +9,7 @@
 - Read recorded history with `POST /api/history.get`, the `homfy history` CLI command, and the `get_history` MCP tool.
 - Roll recorded numbers and booleans up into time-weighted 5-minute buckets, kept for 90 days, and hourly buckets, kept forever. History queries take a `resolution`, and `auto` picks the finest one that fits the range.
 - `statistics` hint on property definitions. History buckets for `total` properties, such as energy meters, keep the increase and handle counter resets; `none` keeps only raw changes.
+- Web UI at `/` for the local machine, with live values, property controls, actions, renaming and history charts.
 
 ### Fixed
 

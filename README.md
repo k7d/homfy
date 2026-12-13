@@ -106,9 +106,18 @@ trigger({
 
 - **Runtime:** Node.js ≥ 22.13, ESM, strict TypeScript
 - **HTTP:** [Hono](https://hono.dev)
+- **Web UI:** [React](https://react.dev) and [uPlot](https://github.com/leeoniya/uPlot), built with [Vite](https://vite.dev) and shipped prebuilt
 - **CLI:** [Commander](https://github.com/tj/commander.js)
 - **Plugin loader:** [jiti](https://github.com/unjs/jiti) (TypeScript without a build step)
 - Intentionally minimal dependencies
+
+## Web UI
+
+`homfy serve` also serves a web UI at `http://localhost:7331`. It lists objects by plugin with live values, controls for writable properties, action buttons, renaming, and history charts for numbers and booleans.
+
+The UI uses the HTTP API, so it only works from the machine running Homfy: the API rejects browser requests from other origins. Access from other devices needs authentication, which is not implemented yet.
+
+To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
 
 ## HTTP API
 
