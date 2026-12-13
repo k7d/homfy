@@ -155,11 +155,7 @@ export interface InstallOptions {
   json?: boolean;
 }
 
-export async function install(
-  pluginDir: string,
-  source: string,
-  opts: InstallOptions = {},
-): Promise<void> {
+export async function install(pluginDir: string, source: string, opts: InstallOptions = {}): Promise<void> {
   const parsed = parseSource(source);
   const id = opts.name ?? parsed.id;
   const targetDir = join(pluginDir, id);
@@ -247,11 +243,7 @@ async function installGit(targetDir: string, source: GitSource): Promise<void> {
 
 // ── Uninstall ───────────────────────────────────────────────
 
-export async function uninstall(
-  pluginDir: string,
-  name: string,
-  opts: { json?: boolean } = {},
-): Promise<void> {
+export async function uninstall(pluginDir: string, name: string, opts: { json?: boolean } = {}): Promise<void> {
   const targetDir = join(pluginDir, name);
 
   if (!existsSync(targetDir)) {
@@ -269,11 +261,7 @@ export async function uninstall(
 
 // ── Update ──────────────────────────────────────────────────
 
-export async function update(
-  pluginDir: string,
-  name?: string,
-  opts: { json?: boolean } = {},
-): Promise<void> {
+export async function update(pluginDir: string, name?: string, opts: { json?: boolean } = {}): Promise<void> {
   if (name) {
     await updateOne(pluginDir, name, opts);
     return;

@@ -158,32 +158,17 @@ export type Condition =
   | ClockIsCondition
   | ClockCronCondition;
 
-const CONDITION_KINDS = new Set([
-  "eq",
-  "neq",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "and",
-  "or",
-  "not",
-  "clock_is",
-  "clock_cron",
-]);
+const CONDITION_KINDS = new Set(["eq", "neq", "gt", "gte", "lt", "lte", "and", "or", "not", "clock_is", "clock_cron"]);
 
 /** Type guard for Condition (also matches ConditionBuilder). */
 export const isCondition = (v: unknown): v is Condition =>
-  v !== null &&
-  typeof v === "object" &&
-  CONDITION_KINDS.has((v as Record<string, unknown>).__kind as string);
+  v !== null && typeof v === "object" && CONDITION_KINDS.has((v as Record<string, unknown>).__kind as string);
 
 /** Type guard for clock-specific conditions (level-triggered). */
 export const isClockCondition = (v: unknown): v is ClockIsCondition | ClockCronCondition =>
   v !== null &&
   typeof v === "object" &&
-  ((v as Record<string, unknown>).__kind === "clock_is" ||
-    (v as Record<string, unknown>).__kind === "clock_cron");
+  ((v as Record<string, unknown>).__kind === "clock_is" || (v as Record<string, unknown>).__kind === "clock_cron");
 
 /** A trigger target: a condition (edge-triggered on false→true) or an event ref (fires on every emit). */
 export type TriggerTarget = Condition | EventRef;
@@ -219,12 +204,10 @@ export const wrapCondition = (c: Condition): ConditionBuilder => {
 // ── Standalone condition builder functions ───────────────────
 
 /** Test that a property equals a value. */
-export const eq = <T>(ref: PropertyRef<T>, value: T): ConditionBuilder =>
-  wrapCondition({ __kind: "eq", ref, value });
+export const eq = <T>(ref: PropertyRef<T>, value: T): ConditionBuilder => wrapCondition({ __kind: "eq", ref, value });
 
 /** Test that a property does not equal a value. */
-export const neq = <T>(ref: PropertyRef<T>, value: T): ConditionBuilder =>
-  wrapCondition({ __kind: "neq", ref, value });
+export const neq = <T>(ref: PropertyRef<T>, value: T): ConditionBuilder => wrapCondition({ __kind: "neq", ref, value });
 
 /** Test that a numeric property is greater than a value. */
 export const gt = (ref: PropertyRef<number>, value: number): ConditionBuilder =>
@@ -243,16 +226,13 @@ export const lte = <T extends number | string>(ref: PropertyRef<T>, value: T): C
   wrapCondition({ __kind: "lte", ref, value });
 
 /** Combine conditions with AND. All must be true. */
-export const and = (...conditions: Condition[]): ConditionBuilder =>
-  wrapCondition({ __kind: "and", conditions });
+export const and = (...conditions: Condition[]): ConditionBuilder => wrapCondition({ __kind: "and", conditions });
 
 /** Combine conditions with OR. At least one must be true. */
-export const or = (...conditions: Condition[]): ConditionBuilder =>
-  wrapCondition({ __kind: "or", conditions });
+export const or = (...conditions: Condition[]): ConditionBuilder => wrapCondition({ __kind: "or", conditions });
 
 /** Negate a condition. */
-export const not = (condition: Condition): ConditionBuilder =>
-  wrapCondition({ __kind: "not", condition });
+export const not = (condition: Condition): ConditionBuilder => wrapCondition({ __kind: "not", condition });
 
 // ── Serialization ───────────────────────────────────────────
 
@@ -262,8 +242,7 @@ export const not = (condition: Condition): ConditionBuilder =>
  * clone does not support functions).
  */
 export const toPlainTarget = (target: TriggerTarget): TriggerTarget => {
-  if (isEventRef(target))
-    return { __kind: "eventRef", objectName: target.objectName, eventName: target.eventName };
+  if (isEventRef(target)) return { __kind: "eventRef", objectName: target.objectName, eventName: target.eventName };
   return toPlainCondition(target as Condition);
 };
 
@@ -613,14 +592,12 @@ export const createPropertyHandle = <T>(ref: PropertyRef<T>): PropertyHandle<T> 
   };
 
   handle.get = (): T => {
-    if (!_runtime)
-      throw new Error("Schema runtime not initialized — get() can only be used inside scripts");
+    if (!_runtime) throw new Error("Schema runtime not initialized — get() can only be used inside scripts");
     return _runtime.get(ref.objectName, ref.propertyName) as T;
   };
 
   handle.set = (value: T): void => {
-    if (!_runtime)
-      throw new Error("Schema runtime not initialized — set() can only be used inside scripts");
+    if (!_runtime) throw new Error("Schema runtime not initialized — set() can only be used inside scripts");
     _runtime.set(ref.objectName, ref.propertyName, value as PropertyValue);
   };
 
@@ -667,15 +644,12 @@ export const createTimePropertyHandle = (ref: PropertyRef<string>): TimeProperty
   };
 
   handle.get = (): string => {
-    if (!_runtime)
-      throw new Error("Schema runtime not initialized — get() can only be used inside scripts");
+    if (!_runtime) throw new Error("Schema runtime not initialized — get() can only be used inside scripts");
     return _runtime.get(ref.objectName, ref.propertyName) as string;
   };
 
-  handle.is = (matcher: ClockIsMatch): ConditionBuilder =>
-    wrapCondition({ __kind: "clock_is", ref, matcher });
-  handle.cron = (expression: string): ConditionBuilder =>
-    wrapCondition({ __kind: "clock_cron", ref, expression });
+  handle.is = (matcher: ClockIsMatch): ConditionBuilder => wrapCondition({ __kind: "clock_is", ref, matcher });
+  handle.cron = (expression: string): ConditionBuilder => wrapCondition({ __kind: "clock_cron", ref, expression });
   return handle as unknown as TimePropertyHandle;
 };
 
@@ -726,10 +700,7 @@ export const createColorPropertyHandle = (ref: PropertyRef<string>): ColorProper
 /** Create an ActionHandle — a callable that invokes the action via the runtime. */
 export const createActionHandle = (objectName: string, actionName: string): ActionHandle => {
   const fn = (...args: unknown[]): Promise<unknown> => {
-    if (!_runtime)
-      throw new Error(
-        "Schema runtime not initialized — actions can only be invoked inside scripts",
-      );
+    if (!_runtime) throw new Error("Schema runtime not initialized — actions can only be invoked inside scripts");
     return _runtime.invokeAction(objectName, actionName, args);
   };
   return Object.assign(fn, {
@@ -819,9 +790,7 @@ export const buildSchema = (registry: RegistryView): Schema => {
  * object tree.  Keys without dots stay flat.
  */
 const nestEntries = (
-  entries: Array<
-    [string, PropertyHandle | TimePropertyHandle | ColorPropertyHandle | EventRef | ActionHandle]
-  >,
+  entries: Array<[string, PropertyHandle | TimePropertyHandle | ColorPropertyHandle | EventRef | ActionHandle]>,
 ): ObjectSchema => {
   const root: Record<string, SchemaEntry> = {};
 

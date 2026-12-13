@@ -58,11 +58,7 @@ export interface ObjectHandle {
   onSet(propertyName: string, handler: (value: PropertyValue) => Promise<void> | void): void;
   defineEvent(name: string, def?: EventDef): void;
   emitEvent(name: string, attributes?: Record<string, unknown>): void;
-  defineAction(
-    name: string,
-    handler: (...args: unknown[]) => Promise<unknown> | unknown,
-    params?: string[],
-  ): void;
+  defineAction(name: string, handler: (...args: unknown[]) => Promise<unknown> | unknown, params?: string[]): void;
 }
 
 /**

@@ -233,9 +233,7 @@ export const generateSchemaFiles = (objects: readonly CodegenObject[], outputDir
   idx.push("  getAllObjects: () => [");
 
   for (const obj of objects) {
-    const propEntries = [...obj.properties].map(
-      ([name, p]) => `["${name}", { type: "${p.type}" }]`,
-    );
+    const propEntries = [...obj.properties].map(([name, p]) => `["${name}", { type: "${p.type}" }]`);
     const eventEntries = [...obj.events].map(([name]) => `["${name}", {}]`);
     const actionEntries = [...obj.actions].map(([name]) => `["${name}", {}]`);
 

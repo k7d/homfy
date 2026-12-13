@@ -69,19 +69,14 @@ program
   .option("-a, --actions", "Show actions only")
   .option("-c, --config", "Show config properties only")
   .option("-s, --state", "Show state properties only")
-  .action(
-    async (
-      filter: string | undefined,
-      cmdOpts: { actions?: boolean; config?: boolean; state?: boolean },
-    ) => {
-      const getOpts: GetOptions = {
-        actions: cmdOpts.actions,
-        config: cmdOpts.config,
-        state: cmdOpts.state,
-      };
-      await get(await resolveClientOpts(), filter, getOpts);
-    },
-  );
+  .action(async (filter: string | undefined, cmdOpts: { actions?: boolean; config?: boolean; state?: boolean }) => {
+    const getOpts: GetOptions = {
+      actions: cmdOpts.actions,
+      config: cmdOpts.config,
+      state: cmdOpts.state,
+    };
+    await get(await resolveClientOpts(), filter, getOpts);
+  });
 
 program
   .command("set <filter> <value>")

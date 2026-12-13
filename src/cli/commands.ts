@@ -10,11 +10,7 @@ export interface ClientOptions {
   json: boolean;
 }
 
-const rpc = async (
-  opts: ClientOptions,
-  method: string,
-  params: Record<string, unknown> = {},
-): Promise<unknown> => {
+const rpc = async (opts: ClientOptions, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
   const url = `http://${opts.host}:${opts.port}/api/${method}`;
   let res: Response;
   try {
@@ -345,9 +341,7 @@ const printEvent = (event: HomfyEvent, showTimestamp: boolean) => {
 
   switch (event.type) {
     case "property_current": {
-      console.log(
-        `${tsPrefix}${black(`${event.objectName}.${event.property}`)}: ${formatValue(event.value)}`,
-      );
+      console.log(`${tsPrefix}${black(`${event.objectName}.${event.property}`)}: ${formatValue(event.value)}`);
       break;
     }
     case "property_changed": {
@@ -357,8 +351,7 @@ const printEvent = (event: HomfyEvent, showTimestamp: boolean) => {
       break;
     }
     case "object_event": {
-      const attrs =
-        Object.keys(event.attributes).length > 0 ? ` ${JSON.stringify(event.attributes)}` : "";
+      const attrs = Object.keys(event.attributes).length > 0 ? ` ${JSON.stringify(event.attributes)}` : "";
       console.log(`${tsPrefix}${black(`${event.objectName}.${event.event}`)}${attrs}`);
       break;
     }

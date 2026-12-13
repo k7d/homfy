@@ -92,8 +92,7 @@ const coerceValue = (raw: unknown, type: string): unknown => {
     }
     case "color": {
       const s = String(raw).replace(/^#/, "").toLowerCase();
-      if (!/^[0-9a-f]{6}$/.test(s))
-        throw new Error(`Cannot coerce "${raw}" to color (expected 6-digit hex)`);
+      if (!/^[0-9a-f]{6}$/.test(s)) throw new Error(`Cannot coerce "${raw}" to color (expected 6-digit hex)`);
       return s;
     }
     case "string":
@@ -138,9 +137,7 @@ export const createHttpServer = (
   // ── objects ─────────────────────────────────────────────
 
   app.post("/api/objects.list", async (c) => {
-    const body = await c.req
-      .json<{ pluginId?: string }>()
-      .catch(() => ({}) as { pluginId?: string });
+    const body = await c.req.json<{ pluginId?: string }>().catch(() => ({}) as { pluginId?: string });
     let objects = registry.getAllObjects();
     if (body.pluginId) {
       objects = objects.filter((o) => o.pluginId === body.pluginId);
@@ -220,9 +217,7 @@ export const createHttpServer = (
   };
 
   app.post("/api/props.get", async (c) => {
-    const { filter } = await c.req
-      .json<{ filter?: string }>()
-      .catch(() => ({}) as { filter?: string });
+    const { filter } = await c.req.json<{ filter?: string }>().catch(() => ({}) as { filter?: string });
     const allProps = listAllProps();
     const result = filter ? filterProps(allProps, filter) : allProps;
     return c.json(result);
@@ -260,12 +255,7 @@ export const createHttpServer = (
       }
 
       try {
-        pluginManager.requestSetProperty(
-          obj.pluginId,
-          obj.objectId,
-          p.name,
-          value as PropertyValue,
-        );
+        pluginManager.requestSetProperty(obj.pluginId, obj.objectId, p.name, value as PropertyValue);
       } catch (e) {
         throw new HTTPException(503, { message: (e as Error).message });
       }
@@ -280,9 +270,7 @@ export const createHttpServer = (
 
   /** List all available actions, optionally filtered. */
   app.post("/api/actions.list", async (c) => {
-    const { filter } = await c.req
-      .json<{ filter?: string }>()
-      .catch(() => ({}) as { filter?: string });
+    const { filter } = await c.req.json<{ filter?: string }>().catch(() => ({}) as { filter?: string });
     const result: Array<{ objectName: string; name: string; params: string[] }> = [];
     for (const o of registry.getAllObjects()) {
       for (const [name, def] of o.actions) {
@@ -314,12 +302,7 @@ export const createHttpServer = (
     }
 
     try {
-      const result = await pluginManager.invokeAction(
-        obj.pluginId,
-        obj.objectId,
-        actionName,
-        args ?? [],
-      );
+      const result = await pluginManager.invokeAction(obj.pluginId, obj.objectId, actionName, args ?? []);
       return c.json({ result: result ?? null });
     } catch (e) {
       throw new HTTPException(500, { message: (e as Error).message });
@@ -329,9 +312,7 @@ export const createHttpServer = (
   // ── events (SSE) ────────────────────────────────────────
 
   app.post("/api/props.watch", async (c) => {
-    const { filter } = await c.req
-      .json<{ filter?: string }>()
-      .catch(() => ({}) as { filter?: string });
+    const { filter } = await c.req.json<{ filter?: string }>().catch(() => ({}) as { filter?: string });
 
     const { readable, writable } = new TransformStream();
     const writer = writable.getWriter();

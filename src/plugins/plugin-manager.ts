@@ -26,12 +26,7 @@ export interface PluginManager {
   /** Forward a set-ref from scripts to the owning plugin's worker. */
   setRef(objectName: string, propertyName: string, value: PropertyValue): void;
   /** Invoke an action on a plugin object. Returns the action result. */
-  invokeAction(
-    pluginId: string,
-    objectId: string,
-    actionName: string,
-    args: unknown[],
-  ): Promise<unknown>;
+  invokeAction(pluginId: string, objectId: string, actionName: string, args: unknown[]): Promise<unknown>;
   /** Return flattened config properties for an object (from its JSON config file). */
   getConfigProperties(pluginId: string, objectId: string): ConfigProperty[];
   /** Register a set handler for a built-in (non-worker) plugin. */
@@ -59,10 +54,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
   const plugins = new Map<string, ManagedPlugin>();
   const builtinHandlers = new Map<string, BuiltinSetHandler>();
   let nextActionRequestId = 0;
-  const pendingActionRequests = new Map<
-    string,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void }
-  >();
+  const pendingActionRequests = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
   const setStatus = (pluginId: string, status: PluginStatus, error?: string) => {
     const p = plugins.get(pluginId);
@@ -74,8 +66,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
 
   // ── Object JSON helpers ───────────────────────────────────
 
-  const objectJsonPath = (pluginId: string, objectId: string) =>
-    join(baseDir, "config", pluginId, `${objectId}.json`);
+  const objectJsonPath = (pluginId: string, objectId: string) => join(baseDir, "config", pluginId, `${objectId}.json`);
 
   const readObjectJson = (pluginId: string, objectId: string): Record<string, unknown> | null => {
     try {
@@ -322,9 +313,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
 
   // ── Discover plugins ────────────────────────────────────
 
-  const discoverPlugins = async (
-    pluginDir: string,
-  ): Promise<Array<{ id: string; path: string; after: string[] }>> => {
+  const discoverPlugins = async (pluginDir: string): Promise<Array<{ id: string; path: string; after: string[] }>> => {
     const found: Array<{ id: string; path: string; after: string[] }> = [];
 
     let entries: string[];
@@ -441,11 +430,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       visiting.add(p.id);
       for (const depId of p.after) {
         if (!pluginIds.has(depId)) {
-          log(
-            "manager",
-            "warn",
-            `Plugin "${p.id}" declares after: ["${depId}"] but "${depId}" was not found`,
-          );
+          log("manager", "warn", `Plugin "${p.id}" declares after: ["${depId}"] but "${depId}" was not found`);
           continue;
         }
         visit(byId.get(depId)!);
@@ -565,12 +550,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       }
     },
 
-    invokeAction(
-      pluginId: string,
-      objectId: string,
-      actionName: string,
-      args: unknown[],
-    ): Promise<unknown> {
+    invokeAction(pluginId: string, objectId: string, actionName: string, args: unknown[]): Promise<unknown> {
       const managed = plugins.get(pluginId);
       if (!managed?.worker) return Promise.reject(new Error(`Plugin not running: ${pluginId}`));
 

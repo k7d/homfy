@@ -12,13 +12,7 @@
 
 import type { HomfyEvent } from "./events.js";
 import type { TriggerTarget } from "./schema.js";
-import {
-  _setSchemaRuntime,
-  extractPropertyRefs,
-  isCondition,
-  isEventRef,
-  toPlainTarget,
-} from "./schema.js";
+import { _setSchemaRuntime, extractPropertyRefs, isCondition, isEventRef, toPlainTarget } from "./schema.js";
 import type { PropertyValue, ScriptToMainMessage, TriggerHandler } from "./types.js";
 
 // ── Module-level state ──────────────────────────────────────
@@ -28,10 +22,7 @@ let nextTriggerId = 0;
 let nextActionRequestId = 0;
 let currentScript: string | null = null;
 const triggerHandlers = new Map<string, { handler: TriggerHandler; scriptName: string | null }>();
-const pendingActionInvocations = new Map<
-  string,
-  { resolve: (v: unknown) => void; reject: (e: Error) => void }
->();
+const pendingActionInvocations = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
 /**
  * Local property value cache — kept in sync with the main thread via
@@ -75,9 +66,7 @@ export const _initScriptContext = (send: (msg: ScriptToMainMessage) => void): vo
  * Called by the script worker with data from workerData.
  * @internal
  */
-export const _initPropertyValues = (
-  values: Record<string, Record<string, PropertyValue>>,
-): void => {
+export const _initPropertyValues = (values: Record<string, Record<string, PropertyValue>>): void => {
   valueCache.clear();
   for (const [objectName, props] of Object.entries(values)) {
     const map = new Map<string, PropertyValue>();
@@ -93,11 +82,7 @@ export const _initPropertyValues = (
  * Called when the main thread sends a property-update message.
  * @internal
  */
-export const _handlePropertyUpdate = (
-  objectName: string,
-  propertyName: string,
-  value: PropertyValue,
-): void => {
+export const _handlePropertyUpdate = (objectName: string, propertyName: string, value: PropertyValue): void => {
   let props = valueCache.get(objectName);
   if (!props) {
     props = new Map();
@@ -151,8 +136,7 @@ export const _handleActionResult = (requestId: string, value: unknown, error?: s
 // ── Public script functions ─────────────────────────────────
 
 const requireContext = (): ((msg: ScriptToMainMessage) => void) => {
-  if (!sendFn)
-    throw new Error("Script API not initialized — trigger/log/set can only be used inside scripts");
+  if (!sendFn) throw new Error("Script API not initialized — trigger/log/set can only be used inside scripts");
   return sendFn;
 };
 

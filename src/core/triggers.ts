@@ -9,13 +9,7 @@
 
 import type { HomfyEvent, ObjectEvent, PropertyChangedEvent } from "./events.js";
 import type { Condition, PropertyLookup, TriggerTarget } from "./schema.js";
-import {
-  evaluateCondition,
-  extractPropertyRefs,
-  isClockCondition,
-  isCondition,
-  isEventRef,
-} from "./schema.js";
+import { evaluateCondition, extractPropertyRefs, isClockCondition, isCondition, isEventRef } from "./schema.js";
 
 // ── Types ───────────────────────────────────────────────────
 

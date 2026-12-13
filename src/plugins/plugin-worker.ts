@@ -61,11 +61,7 @@ const createObjectHandle = (objectId: string): ObjectHandle => {
     emitEvent(name: string, attributes?: Record<string, unknown>) {
       send({ kind: "emit-event", objectId, name, attributes: attributes ?? {} });
     },
-    defineAction(
-      name: string,
-      handler: (...args: unknown[]) => Promise<unknown> | unknown,
-      params?: string[],
-    ) {
+    defineAction(name: string, handler: (...args: unknown[]) => Promise<unknown> | unknown, params?: string[]) {
       actionHandlers.set(name, handler);
       send({ kind: "define-action", objectId, name, params: params ?? [] });
     },

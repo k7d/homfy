@@ -202,11 +202,7 @@ describe("TriggerEngine", () => {
 
     const fired: string[] = [];
     engine.onFired((triggerId) => fired.push(triggerId));
-    engine.register(
-      "t1",
-      "test-plugin",
-      and(eq(boolRef("door", "open"), true), eq(boolRef("window", "open"), true)),
-    );
+    engine.register("t1", "test-plugin", and(eq(boolRef("door", "open"), true), eq(boolRef("window", "open"), true)));
 
     // Only door opens — and() is still false
     values["door.open"] = true;
@@ -325,11 +321,7 @@ describe("TriggerEngine", () => {
 
     const fired: string[] = [];
     engine.onFired((triggerId) => fired.push(triggerId));
-    engine.register(
-      "t1",
-      "test-plugin",
-      and(eq(boolRef("door", "open"), true), eq(boolRef("window", "open"), true)),
-    );
+    engine.register("t1", "test-plugin", and(eq(boolRef("door", "open"), true), eq(boolRef("window", "open"), true)));
 
     // door opens (real change, but compound still false because window is null)
     values["door.open"] = true;

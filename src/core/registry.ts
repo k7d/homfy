@@ -43,12 +43,7 @@ export interface ObjectRegistry {
   defineProperty(pluginId: string, objectId: string, name: string, def: PropertyDef): void;
   defineEvent(pluginId: string, objectId: string, name: string, def: EventDef): void;
   defineAction(pluginId: string, objectId: string, name: string, def: ActionDef): void;
-  emitEvent(
-    pluginId: string,
-    objectId: string,
-    name: string,
-    attributes: Record<string, unknown>,
-  ): void;
+  emitEvent(pluginId: string, objectId: string, name: string, attributes: Record<string, unknown>): void;
 
   getObject(pluginId: string, objectId: string): HomfyObject | undefined;
   getObjectByName(name: string): HomfyObject | undefined;
@@ -86,8 +81,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
     return obj;
   };
 
-  const getObjectByName = (name: string): HomfyObject | undefined =>
-    [...objects.values()].find((o) => o.name === name);
+  const getObjectByName = (name: string): HomfyObject | undefined => [...objects.values()].find((o) => o.name === name);
 
   return {
     registerObject(pluginId, objectId, meta, name) {
@@ -95,9 +89,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
       if (objects.has(k)) throw new Error(`Object already registered: ${k}`);
 
       if (!isValidName(name)) {
-        throw new Error(
-          `Invalid object name: "${name}". Use alphanumeric characters and underscores only.`,
-        );
+        throw new Error(`Invalid object name: "${name}". Use alphanumeric characters and underscores only.`);
       }
 
       if (getObjectByName(name)) {
@@ -148,10 +140,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
       const stashedValue = stash.get(stashKey);
       stash.delete(stashKey);
       const defaultValue = def.value ?? null;
-      const value =
-        stashedValue !== undefined && validateValue(stashedValue, def.type)
-          ? stashedValue
-          : defaultValue;
+      const value = stashedValue !== undefined && validateValue(stashedValue, def.type) ? stashedValue : defaultValue;
       if (!validateValue(value, def.type)) {
         throw new Error(`Invalid value for type ${def.type}: ${value}`);
       }
@@ -242,9 +231,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
 
     renameObject(oldName, newName) {
       if (!isValidName(newName)) {
-        throw new Error(
-          `Invalid object name: "${newName}". Use alphanumeric characters and underscores only.`,
-        );
+        throw new Error(`Invalid object name: "${newName}". Use alphanumeric characters and underscores only.`);
       }
 
       const obj = getObjectByName(oldName);

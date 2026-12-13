@@ -21,29 +21,21 @@ describe("ObjectRegistry", () => {
 
     it("throws on duplicate registration", () => {
       registry.registerObject("hue", "livingRoom", { name: "Living Room" }, "livingRoom");
-      expect(() => registry.registerObject("hue", "livingRoom", { name: "Dup" }, "dup")).toThrow(
-        /already registered/,
-      );
+      expect(() => registry.registerObject("hue", "livingRoom", { name: "Dup" }, "dup")).toThrow(/already registered/);
     });
 
     it("throws on duplicate name globally", () => {
       registry.registerObject("hue", "a", { name: "A" }, "myObject");
-      expect(() => registry.registerObject("hue", "b", { name: "B" }, "myObject")).toThrow(
-        /already in use/,
-      );
+      expect(() => registry.registerObject("hue", "b", { name: "B" }, "myObject")).toThrow(/already in use/);
     });
 
     it("throws on duplicate name across plugins", () => {
       registry.registerObject("hue", "a", { name: "A" }, "myObject");
-      expect(() => registry.registerObject("shelly", "b", { name: "B" }, "myObject")).toThrow(
-        /already in use/,
-      );
+      expect(() => registry.registerObject("shelly", "b", { name: "B" }, "myObject")).toThrow(/already in use/);
     });
 
     it("throws on invalid name", () => {
-      expect(() => registry.registerObject("hue", "a", { name: "A" }, "invalid name")).toThrow(
-        /Invalid object name/,
-      );
+      expect(() => registry.registerObject("hue", "a", { name: "A" }, "invalid name")).toThrow(/Invalid object name/);
     });
   });
 
@@ -154,17 +146,17 @@ describe("ObjectRegistry", () => {
 
     it("throws on invalid value type", () => {
       registry.registerObject("hue", "lr", { name: "LR" }, "lr");
-      expect(() =>
-        registry.defineProperty("hue", "lr", "on", { type: "boolean", writable: true, value: 42 }),
-      ).toThrow(/Invalid value/);
+      expect(() => registry.defineProperty("hue", "lr", "on", { type: "boolean", writable: true, value: 42 })).toThrow(
+        /Invalid value/,
+      );
     });
 
     it("throws on duplicate property", () => {
       registry.registerObject("hue", "lr", { name: "LR" }, "lr");
       registry.defineProperty("hue", "lr", "on", { type: "boolean", writable: true });
-      expect(() =>
-        registry.defineProperty("hue", "lr", "on", { type: "boolean", writable: true }),
-      ).toThrow(/already exists/);
+      expect(() => registry.defineProperty("hue", "lr", "on", { type: "boolean", writable: true })).toThrow(
+        /already exists/,
+      );
     });
   });
 
@@ -345,9 +337,7 @@ describe("ObjectRegistry", () => {
     it("throws on duplicate event definition", () => {
       registry.registerObject("shelly", "sw", { name: "SW" }, "sw");
       registry.defineEvent("shelly", "sw", "singlePush", {});
-      expect(() => registry.defineEvent("shelly", "sw", "singlePush", {})).toThrow(
-        /already defined/,
-      );
+      expect(() => registry.defineEvent("shelly", "sw", "singlePush", {})).toThrow(/already defined/);
     });
 
     it("throws on emit for undefined event", () => {
