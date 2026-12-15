@@ -289,6 +289,13 @@ export const createHttpServer = (
 
   app.post("/api/plugins.list", (c) => c.json(pluginManager.getPlugins()));
 
+  app.post("/api/plugins.reload", async (c) => {
+    requireAdmin(c, "reload plugins");
+    const { ids } = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+    const restart = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+    return c.json(await pluginManager.rescan(restart));
+  });
+
   // ── objects ─────────────────────────────────────────────
 
   app.post("/api/objects.list", async (c) => {

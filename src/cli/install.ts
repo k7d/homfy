@@ -155,7 +155,8 @@ export interface InstallOptions {
   json?: boolean;
 }
 
-export async function install(pluginDir: string, source: string, opts: InstallOptions = {}): Promise<void> {
+/** Returns the installed plugin's ID. */
+export async function install(pluginDir: string, source: string, opts: InstallOptions = {}): Promise<string> {
   const parsed = parseSource(source);
   const id = opts.name ?? parsed.id;
   const targetDir = join(pluginDir, id);
@@ -187,6 +188,7 @@ export async function install(pluginDir: string, source: string, opts: InstallOp
     console.log(`\n${green("✓")} Installed plugin ${black(id)} from ${gray(source)}`);
     console.log(`  ${gray(targetDir)}`);
   }
+  return id;
 }
 
 async function installNpm(targetDir: string, source: NpmSource): Promise<void> {
@@ -261,26 +263,27 @@ export async function uninstall(pluginDir: string, name: string, opts: { json?: 
 
 // ── Update ──────────────────────────────────────────────────
 
-export async function update(pluginDir: string, name?: string, opts: { json?: boolean } = {}): Promise<void> {
+/** Returns the IDs of the updated plugins. */
+export async function update(pluginDir: string, name?: string, opts: { json?: boolean } = {}): Promise<string[]> {
   if (name) {
     await updateOne(pluginDir, name, opts);
-    return;
+    return [name];
   }
 
   // Update all plugins that have source metadata
   const entries = await listPluginDirs(pluginDir);
   if (entries.length === 0) {
     if (!opts.json) console.log("No plugins to update");
-    return;
+    return [];
   }
 
-  let updated = 0;
+  const updated: string[] = [];
   for (const entry of entries) {
     const meta = readSourceMetadata(join(pluginDir, entry));
     if (!meta) continue;
     try {
       await updateOne(pluginDir, entry, opts);
-      updated++;
+      updated.push(entry);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (opts.json) {
@@ -291,9 +294,10 @@ export async function update(pluginDir: string, name?: string, opts: { json?: bo
     }
   }
 
-  if (!opts.json && updated === 0) {
+  if (!opts.json && updated.length === 0) {
     console.log("All plugins are up to date");
   }
+  return updated;
 }
 
 async function updateOne(pluginDir: string, name: string, opts: { json?: boolean }): Promise<void> {

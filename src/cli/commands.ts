@@ -179,14 +179,28 @@ export const set = async (opts: ClientOptions, filter: string, rawValue: string)
   }
 };
 
-export const plugins = async (opts: ClientOptions) => {
-  const data = (await rpc(opts, "plugins.list")) as Array<{
-    id: string;
-    path: string;
-    status: string;
-    error?: string;
-  }>;
+type PluginList = Array<{ id: string; path: string; status: string; error?: string }>;
 
+export const plugins = async (opts: ClientOptions) => {
+  printPlugins(opts, (await rpc(opts, "plugins.list")) as PluginList);
+};
+
+/** Load added plugins, unload removed ones, and restart `ids`. */
+export const reloadPlugins = async (opts: ClientOptions, ids: string[] = []) => {
+  printPlugins(opts, (await rpc(opts, "plugins.reload", { ids })) as PluginList);
+};
+
+/** After changing plugins on disk, have a running server pick up the change. */
+export const reloadPluginsAfterChange = async (opts: ClientOptions, ids: string[]) => {
+  try {
+    await rpc(opts, "plugins.reload", { ids });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(gray(`Server not reloaded (${msg}). The change applies when it next starts.`));
+  }
+};
+
+const printPlugins = (opts: ClientOptions, data: PluginList) => {
   if (opts.json) {
     console.log(JSON.stringify(data));
     return;

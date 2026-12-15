@@ -13,6 +13,8 @@
 - Users with `admin` and `member` roles, managed with `homfy user`. Once a user exists, the web UI and clients on other machines need a login session, so the UI can be used from other devices; local clients without a browser `Origin`, such as the CLI, keep full access. Members can't rename objects or change settings.
 - API tokens for clients on other machines, managed with `homfy token`. The CLI sends one from `HOMFY_TOKEN` or `client.token` in settings.json.
 - `homfy login` and `homfy logout` create and revoke an API token with a user's password, saving it with the server address under `client` in settings.json.
+- `homfy install`, `uninstall` and `update` make a running server load, restart or unload the plugin right away, instead of on the next start.
+- `homfy plugins reload [name]` and `POST /api/plugins.reload` load plugins added to the plugins folder by hand and unload removed ones.
 
 ### Fixed
 

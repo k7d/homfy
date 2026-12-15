@@ -65,6 +65,8 @@ export default function (plugin: PluginAPI) {
 }
 ```
 
+Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
+
 ## Writing a script
 
 Scripts use auto-generated schemas for type-safe automations:
@@ -167,6 +169,7 @@ All endpoints are `POST` with JSON bodies, RPC-style:
 | ---------------- | ----------------------------------------------------- |
 | `health-check`   | Server status and uptime                              |
 | `plugins.list`   | List loaded plugins                                   |
+| `plugins.reload` | Load added plugins, unload removed ones (admin)       |
 | `objects.list`   | List all objects with properties                      |
 | `objects.get`    | Get a single object                                   |
 | `objects.rename` | Rename an object                                      |

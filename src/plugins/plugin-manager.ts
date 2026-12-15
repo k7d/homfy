@@ -19,6 +19,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export interface PluginManager {
   discoverAndStart(pluginDir: string): Promise<void>;
+  /**
+   * Discover plugins again: start added ones, unload removed ones, and restart the plugins in `restart`,
+   * such as ones just reinstalled or updated. Returns the plugins afterwards.
+   */
+  rescan(restart?: readonly string[]): Promise<readonly PluginInfo[]>;
   stopAll(): Promise<void>;
   getPlugins(): readonly PluginInfo[];
   requestSetProperty(pluginId: string, objectId: string, name: string, value: PropertyValue): void;
@@ -227,11 +232,14 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       });
 
       worker.on("exit", (code) => {
-        if (code !== 0) {
-          log(pluginId, "error", `Worker exited with code ${code}`);
-          setStatus(pluginId, "error", `Exited with code ${code}`);
+        // A stopped worker exits after its plugin was reloaded or removed, and no longer owns the entry.
+        if (plugins.get(pluginId)?.worker === worker) {
+          if (code !== 0) {
+            log(pluginId, "error", `Worker exited with code ${code}`);
+            setStatus(pluginId, "error", `Exited with code ${code}`);
+          }
+          managed.worker = null;
         }
-        managed.worker = null;
         if (!readyResolved) {
           readyResolved = true;
           resolvePromise();
@@ -284,6 +292,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
   // ── Reload a plugin ─────────────────────────────────────
 
   const reloadPlugin = async (pluginId: string, pluginPath: string) => {
+    if (!plugins.has(pluginId)) return;
     log(pluginId, "info", "Reloading plugin...");
     await stopPlugin(pluginId);
     registry.removeAllObjects(pluginId);
@@ -452,34 +461,78 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => reloadPlugin(pluginId, pluginPath), 300);
     });
+    watcher.on("close", () => {
+      if (debounce) clearTimeout(debounce);
+    });
     return watcher;
   };
+
+  // ── Start and unload ────────────────────────────────────
+
+  const startPlugin = async (pluginId: string, pluginPath: string) => {
+    plugins.set(pluginId, { info: { id: pluginId, path: pluginPath, status: "loading" }, worker: null, watcher: null });
+    await spawnWorker(pluginId, pluginPath);
+    // Watch the plugin file for hot-reload
+    const managed = plugins.get(pluginId);
+    if (managed) managed.watcher = watchPlugin(pluginId, pluginPath);
+  };
+
+  const unloadPlugin = async (pluginId: string) => {
+    const managed = plugins.get(pluginId);
+    if (!managed) return;
+    managed.watcher?.close();
+    await stopPlugin(pluginId);
+    managed.worker?.terminate();
+    registry.removeAllObjects(pluginId);
+    plugins.delete(pluginId);
+  };
+
+  let pluginDir: string | null = null;
+  // Rescans start and stop workers, so they run one at a time.
+  let rescanQueue: Promise<unknown> = Promise.resolve();
+
+  const getPlugins = () => [...plugins.values()].map((p) => Object.assign({}, p.info));
 
   // ── Public API ──────────────────────────────────────────
 
   return {
-    async discoverAndStart(pluginDir: string) {
-      const discovered = await discoverPlugins(resolve(pluginDir));
+    async discoverAndStart(dir: string) {
+      pluginDir = resolve(dir);
       // Topological sort: respects `after` declarations, falls back to alphabetical.
-      const sorted = sortPlugins(discovered);
-      log("manager", "info", `Discovered ${sorted.length} plugin(s) in ${pluginDir}`);
+      const sorted = sortPlugins(await discoverPlugins(pluginDir));
+      log("manager", "info", `Discovered ${sorted.length} plugin(s) in ${dir}`);
 
-      for (const { id, path } of sorted) {
-        plugins.set(id, {
-          info: { id, path, status: "loading" },
-          worker: null,
-          watcher: null,
-        });
-
-        await spawnWorker(id, path);
-
-        // Watch the plugin file for hot-reload
-        const managed = plugins.get(id)!;
-        managed.watcher = watchPlugin(id, path);
-      }
+      for (const { id, path } of sorted) await startPlugin(id, path);
 
       // Generate schema files now that all plugins have registered objects
       regenerateSchema();
+    },
+
+    rescan(restart: readonly string[] = []) {
+      const run = async () => {
+        if (!pluginDir) return getPlugins();
+        const sorted = sortPlugins(await discoverPlugins(pluginDir));
+        const found = new Set(sorted.map((p) => p.id));
+        for (const id of plugins.keys()) {
+          if (found.has(id)) continue;
+          log(id, "info", "Plugin removed, unloading");
+          await unloadPlugin(id);
+        }
+        for (const { id, path } of sorted) {
+          const managed = plugins.get(id);
+          if (managed && managed.info.path === path && !restart.includes(id)) continue;
+          if (managed) {
+            log(id, "info", "Restarting plugin...");
+            await unloadPlugin(id);
+          }
+          await startPlugin(id, path);
+        }
+        regenerateSchema();
+        return getPlugins();
+      };
+      const result = rescanQueue.then(run);
+      rescanQueue = result.catch(() => {});
+      return result;
     },
 
     async stopAll() {
@@ -495,9 +548,7 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       plugins.clear();
     },
 
-    getPlugins() {
-      return [...plugins.values()].map((p) => Object.assign({}, p.info));
-    },
+    getPlugins,
 
     requestSetProperty(pluginId: string, objectId: string, name: string, value: PropertyValue) {
       // Check built-in handler first (e.g. clock)

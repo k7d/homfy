@@ -13,6 +13,8 @@ import {
   login,
   logout,
   plugins,
+  reloadPlugins,
+  reloadPluginsAfterChange,
   rename,
   run,
   set,
@@ -107,11 +109,18 @@ program
     await run(await resolveClientOpts(), name, args);
   });
 
-program
+const pluginsCommand = program
   .command("plugins")
   .description("List loaded plugins and their status")
   .action(async () => {
     await plugins(await resolveClientOpts());
+  });
+
+pluginsCommand
+  .command("reload [name]")
+  .description("Load added plugins and unload removed ones; also restart <name> if given")
+  .action(async (name?: string) => {
+    await reloadPlugins(await resolveClientOpts(), name ? [name] : []);
   });
 
 program
@@ -213,11 +222,12 @@ program
     const home = resolveHome();
     const pluginDir = join(home, "plugins");
     const opts = program.opts();
-    await install(pluginDir, source, {
+    const id = await install(pluginDir, source, {
       force: cmdOpts.force,
       name: cmdOpts.name,
       json: opts.json ?? false,
     });
+    await reloadPluginsAfterChange(await resolveClientOpts(), [id]);
   });
 
 program
@@ -228,6 +238,7 @@ program
     const pluginDir = join(home, "plugins");
     const opts = program.opts();
     await uninstall(pluginDir, name, { json: opts.json ?? false });
+    await reloadPluginsAfterChange(await resolveClientOpts(), []);
   });
 
 program
@@ -237,7 +248,8 @@ program
     const home = resolveHome();
     const pluginDir = join(home, "plugins");
     const opts = program.opts();
-    await update(pluginDir, name, { json: opts.json ?? false });
+    const updated = await update(pluginDir, name, { json: opts.json ?? false });
+    if (updated.length > 0) await reloadPluginsAfterChange(await resolveClientOpts(), updated);
   });
 
 // Always parse as a Node script: under Electron (ELECTRON_RUN_AS_NODE, as the Homfy app runs it), Commander
