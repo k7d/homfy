@@ -2,6 +2,7 @@ import type { HomfyEvent } from "../core/events.js";
 import type { PropertyValue } from "../core/types.js";
 import { hostname } from "node:os";
 import { writeClientSettings } from "../core/settings.js";
+import type { InstalledPlugin, InstallOptions, UpdateResult } from "../plugins/install.js";
 import { black, blue, gray, green, lightGray, orange, purple, red } from "./color.js";
 
 // ── HTTP client for CLI → Server communication ──────────────
@@ -19,13 +20,16 @@ const headers = (opts: ClientOptions) => ({
   ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
 });
 
+/** The server did not answer, as when it is not running. */
+export class ConnectionError extends Error {}
+
 const rpc = async (opts: ClientOptions, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
   const url = `http://${opts.host}:${opts.port}/api/${method}`;
   let res: Response;
   try {
     res = await fetch(url, { method: "POST", headers: headers(opts), body: JSON.stringify(params) });
   } catch {
-    throw new Error(`Cannot connect to Homfy server at ${opts.host}:${opts.port}. Is it running?`);
+    throw new ConnectionError(`Cannot connect to Homfy server at ${opts.host}:${opts.port}. Is it running?`);
   }
 
   let data: unknown;
@@ -190,14 +194,40 @@ export const reloadPlugins = async (opts: ClientOptions, ids: string[] = []) => 
   printPlugins(opts, (await rpc(opts, "plugins.reload", { ids })) as PluginList);
 };
 
-/** After changing plugins on disk, have a running server pick up the change. */
-export const reloadPluginsAfterChange = async (opts: ClientOptions, ids: string[]) => {
-  try {
-    await rpc(opts, "plugins.reload", { ids });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(gray(`Server not reloaded (${msg}). The change applies when it next starts.`));
+// Install, uninstall and update run on the server's machine, which also starts or stops the plugin.
+
+export const installPlugin = (opts: ClientOptions, source: string, installOpts: InstallOptions) =>
+  rpc(opts, "plugins.install", { source, ...installOpts }) as Promise<InstalledPlugin>;
+
+export const uninstallPlugin = async (opts: ClientOptions, name: string) => {
+  await rpc(opts, "plugins.uninstall", { name });
+};
+
+export const updatePlugins = (opts: ClientOptions, name?: string) =>
+  rpc(opts, "plugins.update", name ? { name } : {}) as Promise<UpdateResult>;
+
+export const printInstalled = (opts: ClientOptions, p: InstalledPlugin) => {
+  if (opts.json) {
+    console.log(JSON.stringify(p));
+    return;
   }
+  console.log(`${green("✓")} Installed plugin ${black(p.id)} from ${gray(p.source)}`);
+  console.log(`  ${gray(p.path)}`);
+};
+
+export const printUninstalled = (opts: ClientOptions, name: string) => {
+  if (opts.json) console.log(JSON.stringify({ name, removed: true }));
+  else console.log(`${green("✓")} Removed plugin ${black(name)}`);
+};
+
+export const printUpdated = (opts: ClientOptions, result: UpdateResult) => {
+  if (opts.json) {
+    console.log(JSON.stringify(result));
+    return;
+  }
+  for (const name of result.updated) console.log(`${green("✓")} Updated ${black(name)}`);
+  for (const f of result.failed) console.error(`${red("✗")} Failed to update ${black(f.name)}: ${f.error}`);
+  if (result.updated.length === 0 && result.failed.length === 0) console.log("No plugins to update");
 };
 
 const printPlugins = (opts: ClientOptions, data: PluginList) => {

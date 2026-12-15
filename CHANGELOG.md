@@ -15,6 +15,7 @@
 - `homfy login` and `homfy logout` create and revoke an API token with a user's password, saving it with the server address under `client` in settings.json.
 - `homfy install`, `uninstall` and `update` make a running server load, restart or unload the plugin right away, instead of on the next start.
 - `homfy plugins reload [name]` and `POST /api/plugins.reload` load plugins added to the plugins folder by hand and unload removed ones.
+- `homfy install`, `uninstall` and `update` run on the server's machine through `POST /api/plugins.install`, `plugins.uninstall` and `plugins.update`, so they manage a Homfy on another machine with `--host`. They need an admin, and change the local plugins folder when no local server is running.
 
 ### Fixed
 

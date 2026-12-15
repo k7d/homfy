@@ -12,19 +12,25 @@ import {
   history,
   login,
   logout,
+  ConnectionError,
+  installPlugin,
   plugins,
+  printInstalled,
+  printUninstalled,
+  printUpdated,
   reloadPlugins,
-  reloadPluginsAfterChange,
   rename,
   run,
   set,
+  uninstallPlugin,
+  updatePlugins,
   watch,
   type ClientOptions,
   type GetOptions,
   type HistoryOptions,
   type WatchOptions,
 } from "./commands.js";
-import { install, uninstall, update } from "./install.js";
+import { install, uninstall, update } from "../plugins/install.js";
 import {
   readPassword,
   tokenCreate,
@@ -37,6 +43,8 @@ import {
 } from "./users.js";
 
 const DEFAULT_HOST = "localhost";
+// Hosts that mean this machine, including the wildcard addresses `server.host` may bind to.
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"];
 const DEFAULT_PORT = 7331;
 
 const program = new Command();
@@ -213,43 +221,58 @@ tokenCmd
   .description("Revoke a token")
   .action((id: string) => tokenRevoke(resolveHome(), id));
 
+/**
+ * Run a plugin change on the server, which installs on its own machine. When a server on this machine is not
+ * running, change this machine's plugins folder instead; the server picks the change up when it starts.
+ */
+const onServerOrLocally = async <T>(
+  remote: (opts: ClientOptions) => Promise<T>,
+  local: (pluginDir: string) => Promise<T>,
+) => {
+  const opts = await resolveClientOpts();
+  try {
+    return await remote(opts);
+  } catch (err) {
+    if (!(err instanceof ConnectionError) || !LOCAL_HOSTS.includes(opts.host)) throw err;
+    return local(join(resolveHome(), "plugins"));
+  }
+};
+
 program
   .command("install <source>")
-  .description("Install a plugin from npm or git")
+  .description("Install a plugin from npm or git on the server's machine")
   .option("-f, --force", "Overwrite existing plugin")
   .option("-n, --name <name>", "Override plugin directory name")
   .action(async (source: string, cmdOpts: { force?: boolean; name?: string }) => {
-    const home = resolveHome();
-    const pluginDir = join(home, "plugins");
-    const opts = program.opts();
-    const id = await install(pluginDir, source, {
-      force: cmdOpts.force,
-      name: cmdOpts.name,
-      json: opts.json ?? false,
-    });
-    await reloadPluginsAfterChange(await resolveClientOpts(), [id]);
+    const installOpts = { force: cmdOpts.force, name: cmdOpts.name };
+    const installed = await onServerOrLocally(
+      (opts) => installPlugin(opts, source, installOpts),
+      (dir) => install(dir, source, installOpts),
+    );
+    printInstalled(await resolveClientOpts(), installed);
   });
 
 program
   .command("uninstall <name>")
-  .description("Remove an installed plugin")
+  .description("Remove an installed plugin from the server's machine")
   .action(async (name: string) => {
-    const home = resolveHome();
-    const pluginDir = join(home, "plugins");
-    const opts = program.opts();
-    await uninstall(pluginDir, name, { json: opts.json ?? false });
-    await reloadPluginsAfterChange(await resolveClientOpts(), []);
+    await onServerOrLocally(
+      (opts) => uninstallPlugin(opts, name),
+      (dir) => uninstall(dir, name),
+    );
+    printUninstalled(await resolveClientOpts(), name);
   });
 
 program
   .command("update [name]")
-  .description("Update installed plugin(s) — updates all if no name given")
+  .description("Update installed plugin(s) on the server's machine — updates all if no name given")
   .action(async (name?: string) => {
-    const home = resolveHome();
-    const pluginDir = join(home, "plugins");
-    const opts = program.opts();
-    const updated = await update(pluginDir, name, { json: opts.json ?? false });
-    if (updated.length > 0) await reloadPluginsAfterChange(await resolveClientOpts(), updated);
+    const result = await onServerOrLocally(
+      (opts) => updatePlugins(opts, name),
+      (dir) => update(dir, name),
+    );
+    printUpdated(await resolveClientOpts(), result);
+    if (result.failed.length > 0) process.exitCode = 1;
   });
 
 // Always parse as a Node script: under Electron (ELECTRON_RUN_AS_NODE, as the Homfy app runs it), Commander

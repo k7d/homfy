@@ -296,6 +296,39 @@ export const createHttpServer = (
     return c.json(await pluginManager.rescan(restart));
   });
 
+  // Install, uninstall and update run on this machine, so a CLI on another machine manages this server's plugins.
+  const pluginChange = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (err) {
+      throw new HTTPException(400, { message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  app.post("/api/plugins.install", async (c) => {
+    requireAdmin(c, "install plugins");
+    const { source, name, force } = await c.req
+      .json<{ source?: unknown; name?: unknown; force?: unknown }>()
+      .catch(() => ({}) as Record<string, undefined>);
+    if (typeof source !== "string" || !source) throw new HTTPException(400, { message: "Missing source" });
+    const opts = { name: typeof name === "string" && name ? name : undefined, force: force === true };
+    return c.json(await pluginChange(() => pluginManager.install(source, opts)));
+  });
+
+  app.post("/api/plugins.uninstall", async (c) => {
+    requireAdmin(c, "uninstall plugins");
+    const { name } = await c.req.json<{ name?: unknown }>().catch(() => ({}) as Record<string, undefined>);
+    if (typeof name !== "string" || !name) throw new HTTPException(400, { message: "Missing name" });
+    await pluginChange(() => pluginManager.uninstall(name));
+    return c.json({ name, removed: true });
+  });
+
+  app.post("/api/plugins.update", async (c) => {
+    requireAdmin(c, "update plugins");
+    const { name } = await c.req.json<{ name?: unknown }>().catch(() => ({}) as Record<string, undefined>);
+    return c.json(await pluginChange(() => pluginManager.update(typeof name === "string" && name ? name : undefined)));
+  });
+
   // ── objects ─────────────────────────────────────────────
 
   app.post("/api/objects.list", async (c) => {

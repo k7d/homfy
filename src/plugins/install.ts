@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { black, gray, green, red } from "./color.js";
 
 // ── Types ───────────────────────────────────────────────────
 
@@ -117,18 +116,27 @@ function gitUrlToId(url: string): string {
 
 // ── Shell helpers ───────────────────────────────────────────
 
+/** Run a command, keeping its output for the error when it fails, since the server has no terminal to show it on. */
 function runCommand(command: string, args: string[], options?: { cwd?: string }): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: options?.cwd,
-      stdio: "inherit",
-    });
+    const child = spawn(command, args, { cwd: options?.cwd, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const collect = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-4000));
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
     child.on("error", (err) => reject(new Error(`Failed to run ${command}: ${err.message}`)));
     child.on("exit", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`${command} ${args.join(" ")} exited with code ${code}`));
+      else reject(new Error(`${command} ${args.join(" ")} exited with code ${code}\n${output.trim()}`));
     });
   });
+}
+
+/** Plugin names become directory names, so they must not reach outside the plugins directory. */
+function checkPluginName(name: string): void {
+  if (!/^[\w.-]+$/.test(name) || name === "." || name === "..") {
+    throw new Error(`Invalid plugin name: "${name}"`);
+  }
 }
 
 // ── Source metadata ─────────────────────────────────────────
@@ -152,13 +160,19 @@ function readSourceMetadata(dir: string): SourceMetadata | null {
 export interface InstallOptions {
   force?: boolean;
   name?: string;
-  json?: boolean;
 }
 
-/** Returns the installed plugin's ID. */
-export async function install(pluginDir: string, source: string, opts: InstallOptions = {}): Promise<string> {
+export interface InstalledPlugin {
+  id: string;
+  source: string;
+  type: "npm" | "git";
+  path: string;
+}
+
+export async function install(pluginDir: string, source: string, opts: InstallOptions = {}): Promise<InstalledPlugin> {
   const parsed = parseSource(source);
   const id = opts.name ?? parsed.id;
+  checkPluginName(id);
   const targetDir = join(pluginDir, id);
 
   if (existsSync(targetDir)) {
@@ -182,13 +196,7 @@ export async function install(pluginDir: string, source: string, opts: InstallOp
     throw err;
   }
 
-  if (opts.json) {
-    console.log(JSON.stringify({ id, source, type: parsed.type, path: targetDir }));
-  } else {
-    console.log(`\n${green("✓")} Installed plugin ${black(id)} from ${gray(source)}`);
-    console.log(`  ${gray(targetDir)}`);
-  }
-  return id;
+  return { id, source, type: parsed.type, path: targetDir };
 }
 
 async function installNpm(targetDir: string, source: NpmSource): Promise<void> {
@@ -245,7 +253,8 @@ async function installGit(targetDir: string, source: GitSource): Promise<void> {
 
 // ── Uninstall ───────────────────────────────────────────────
 
-export async function uninstall(pluginDir: string, name: string, opts: { json?: boolean } = {}): Promise<void> {
+export async function uninstall(pluginDir: string, name: string): Promise<void> {
+  checkPluginName(name);
   const targetDir = join(pluginDir, name);
 
   if (!existsSync(targetDir)) {
@@ -253,54 +262,37 @@ export async function uninstall(pluginDir: string, name: string, opts: { json?: 
   }
 
   rmSync(targetDir, { recursive: true, force: true });
-
-  if (opts.json) {
-    console.log(JSON.stringify({ name, removed: true }));
-  } else {
-    console.log(`${green("✓")} Removed plugin ${black(name)}`);
-  }
 }
 
 // ── Update ──────────────────────────────────────────────────
 
-/** Returns the IDs of the updated plugins. */
-export async function update(pluginDir: string, name?: string, opts: { json?: boolean } = {}): Promise<string[]> {
-  if (name) {
-    await updateOne(pluginDir, name, opts);
-    return [name];
-  }
-
-  // Update all plugins that have source metadata
-  const entries = await listPluginDirs(pluginDir);
-  if (entries.length === 0) {
-    if (!opts.json) console.log("No plugins to update");
-    return [];
-  }
-
-  const updated: string[] = [];
-  for (const entry of entries) {
-    const meta = readSourceMetadata(join(pluginDir, entry));
-    if (!meta) continue;
-    try {
-      await updateOne(pluginDir, entry, opts);
-      updated.push(entry);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (opts.json) {
-        console.log(JSON.stringify({ name: entry, error: msg }));
-      } else {
-        console.error(`${red("✗")} Failed to update ${black(entry)}: ${msg}`);
-      }
-    }
-  }
-
-  if (!opts.json && updated.length === 0) {
-    console.log("All plugins are up to date");
-  }
-  return updated;
+export interface UpdateResult {
+  updated: string[];
+  failed: Array<{ name: string; error: string }>;
 }
 
-async function updateOne(pluginDir: string, name: string, opts: { json?: boolean }): Promise<void> {
+/** Update one plugin, which throws on failure, or every plugin installed with `install`. */
+export async function update(pluginDir: string, name?: string): Promise<UpdateResult> {
+  if (name) {
+    await updateOne(pluginDir, name);
+    return { updated: [name], failed: [] };
+  }
+
+  const result: UpdateResult = { updated: [], failed: [] };
+  for (const entry of await listPluginDirs(pluginDir)) {
+    if (!readSourceMetadata(join(pluginDir, entry))) continue;
+    try {
+      await updateOne(pluginDir, entry);
+      result.updated.push(entry);
+    } catch (err) {
+      result.failed.push({ name: entry, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return result;
+}
+
+async function updateOne(pluginDir: string, name: string): Promise<void> {
+  checkPluginName(name);
   const targetDir = join(pluginDir, name);
   if (!existsSync(targetDir)) {
     throw new Error(`Plugin "${name}" not found in ${pluginDir}`);
@@ -322,12 +314,6 @@ async function updateOne(pluginDir: string, name: string, opts: { json?: boolean
     }
     meta.installedAt = new Date().toISOString();
     writeSourceMetadata(targetDir, meta);
-  }
-
-  if (opts.json) {
-    console.log(JSON.stringify({ name, updated: true }));
-  } else {
-    console.log(`${green("✓")} Updated ${black(name)}`);
   }
 }
 

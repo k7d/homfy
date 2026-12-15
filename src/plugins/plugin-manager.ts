@@ -7,6 +7,7 @@ import { type ConfigProperty, flattenConfig } from "../core/config-props.js";
 import { generateUniqueName } from "../core/names.js";
 import type { ObjectRegistry } from "../core/registry.js";
 import { generateSchemaFiles } from "../core/schema-gen.js";
+import { type InstalledPlugin, type InstallOptions, install, uninstall, type UpdateResult, update } from "./install.js";
 import type {
   MainToWorkerMessage,
   PluginInfo,
@@ -24,6 +25,12 @@ export interface PluginManager {
    * such as ones just reinstalled or updated. Returns the plugins afterwards.
    */
   rescan(restart?: readonly string[]): Promise<readonly PluginInfo[]>;
+  /** Install a plugin from npm or git into the plugins directory and start it. */
+  install(source: string, opts?: InstallOptions): Promise<InstalledPlugin>;
+  /** Remove a plugin from the plugins directory and unload it. */
+  uninstall(name: string): Promise<void>;
+  /** Update one installed plugin, or all of them, and restart the updated ones. */
+  update(name?: string): Promise<UpdateResult>;
   stopAll(): Promise<void>;
   getPlugins(): readonly PluginInfo[];
   requestSetProperty(pluginId: string, objectId: string, name: string, value: PropertyValue): void;
@@ -488,10 +495,42 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
   };
 
   let pluginDir: string | null = null;
-  // Rescans start and stop workers, so they run one at a time.
-  let rescanQueue: Promise<unknown> = Promise.resolve();
+  // Installs and rescans change the plugins directory and start and stop workers, so they run one at a time.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const result = queue.then(fn);
+    queue = result.catch(() => {});
+    return result;
+  };
 
   const getPlugins = () => [...plugins.values()].map((p) => Object.assign({}, p.info));
+
+  const requirePluginDir = () => {
+    if (!pluginDir) throw new Error("Plugins have not been loaded yet");
+    return pluginDir;
+  };
+
+  const rescanNow = async (restart: readonly string[] = []) => {
+    if (!pluginDir) return getPlugins();
+    const sorted = sortPlugins(await discoverPlugins(pluginDir));
+    const found = new Set(sorted.map((p) => p.id));
+    for (const id of plugins.keys()) {
+      if (found.has(id)) continue;
+      log(id, "info", "Plugin removed, unloading");
+      await unloadPlugin(id);
+    }
+    for (const { id, path } of sorted) {
+      const managed = plugins.get(id);
+      if (managed && managed.info.path === path && !restart.includes(id)) continue;
+      if (managed) {
+        log(id, "info", "Restarting plugin...");
+        await unloadPlugin(id);
+      }
+      await startPlugin(id, path);
+    }
+    regenerateSchema();
+    return getPlugins();
+  };
 
   // ── Public API ──────────────────────────────────────────
 
@@ -508,32 +547,27 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       regenerateSchema();
     },
 
-    rescan(restart: readonly string[] = []) {
-      const run = async () => {
-        if (!pluginDir) return getPlugins();
-        const sorted = sortPlugins(await discoverPlugins(pluginDir));
-        const found = new Set(sorted.map((p) => p.id));
-        for (const id of plugins.keys()) {
-          if (found.has(id)) continue;
-          log(id, "info", "Plugin removed, unloading");
-          await unloadPlugin(id);
-        }
-        for (const { id, path } of sorted) {
-          const managed = plugins.get(id);
-          if (managed && managed.info.path === path && !restart.includes(id)) continue;
-          if (managed) {
-            log(id, "info", "Restarting plugin...");
-            await unloadPlugin(id);
-          }
-          await startPlugin(id, path);
-        }
-        regenerateSchema();
-        return getPlugins();
-      };
-      const result = rescanQueue.then(run);
-      rescanQueue = result.catch(() => {});
-      return result;
-    },
+    install: (source, opts) =>
+      serial(async () => {
+        const installed = await install(requirePluginDir(), source, opts);
+        await rescanNow([installed.id]);
+        return installed;
+      }),
+
+    uninstall: (name) =>
+      serial(async () => {
+        await uninstall(requirePluginDir(), name);
+        await rescanNow();
+      }),
+
+    update: (name) =>
+      serial(async () => {
+        const result = await update(requirePluginDir(), name);
+        if (result.updated.length > 0) await rescanNow(result.updated);
+        return result;
+      }),
+
+    rescan: (restart) => serial(() => rescanNow(restart)),
 
     async stopAll() {
       const ids = [...plugins.keys()];
