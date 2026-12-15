@@ -1,0 +1,15 @@
+{
+  // The app's own pages: plain browser scripts, emitted next to their HTML.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleDetection": "legacy",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": "../../dist/static",
+    "rootDir": "."
+  },
+  "include": ["*.ts"]
+}

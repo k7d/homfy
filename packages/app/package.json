@@ -1,0 +1,73 @@
+{
+  "name": "homfy-app",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Desktop app for Homfy: runs a local server or connects to one, from the menu bar or Dock",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "clean": "shx rm -rf dist release",
+    "build": "tsgo && tsgo -p src/renderer && shx cp static/*.html static/*.css static/*.png dist/static/",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --mac",
+    "release": "npm run build && electron-builder --mac --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "homfy": "^0.1.2"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.homfy.app",
+    "productName": "Homfy",
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin"
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "k7d",
+      "repo": "homfy-app"
+    }
+  }
+}

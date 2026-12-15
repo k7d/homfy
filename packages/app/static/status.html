@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Homfy</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body class="status">
+    <main>
+      <div id="spinner" class="spinner" aria-hidden="true"></div>
+      <h1 id="title">Starting Homfy…</h1>
+      <p id="message" class="muted"></p>
+      <div id="buttons" class="actions" hidden>
+        <button type="button" id="retry" class="primary">Try again</button>
+        <button type="button" id="open-settings">Settings</button>
+        <button type="button" id="log">Server log</button>
+      </div>
+    </main>
+    <script src="status.js"></script>
+  </body>
+</html>

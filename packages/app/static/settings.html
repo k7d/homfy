@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Homfy Settings</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <form id="settings">
+      <h1>Homfy</h1>
+
+      <fieldset>
+        <legend>Server</legend>
+        <label class="choice">
+          <input type="radio" name="mode" value="local" />
+          <span>
+            Run Homfy on this computer
+            <small
+              >Reuses a Homfy that is already running here, such as one started with <code>homfy serve</code>.</small
+            >
+          </span>
+        </label>
+        <div class="indent" data-for="local">
+          <label class="field">
+            Home directory
+            <span class="row">
+              <input id="home" type="text" placeholder="~/.homfy" />
+              <button type="button" id="choose-home">Choose…</button>
+            </span>
+          </label>
+        </div>
+        <label class="choice">
+          <input type="radio" name="mode" value="remote" />
+          <span>
+            Connect to Homfy on another computer
+            <small>Sign in with your Homfy user in the window.</small>
+          </span>
+        </label>
+        <div class="indent" data-for="remote">
+          <label class="field">
+            Address
+            <input id="remote-url" type="text" placeholder="homfy.lan:7331" />
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Show Homfy in</legend>
+        <label class="choice"
+          ><input type="radio" name="display" value="menubar" /><span id="label-menubar">Menu bar</span></label
+        >
+        <label class="choice"
+          ><input type="radio" name="display" value="dock" /><span id="label-dock">Dock</span></label
+        >
+        <label class="choice">
+          <input type="radio" name="display" value="none" />
+          <span id="label-none">Neither <small>Open Homfy again from Applications to show its window.</small></span>
+        </label>
+      </fieldset>
+
+      <label class="choice"><input type="checkbox" id="open-at-login" /><span>Open Homfy at login</span></label>
+
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <div class="actions">
+        <button type="button" id="quit" class="secondary">Quit Homfy</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Save</button>
+      </div>
+
+      <footer>
+        <span id="version"></span>
+        <button type="button" id="install-cli" class="link" hidden>Install command</button>
+        <button type="button" id="check-updates" class="link">Check for updates</button>
+        <button type="button" id="open-log" class="link">Server log</button>
+      </footer>
+    </form>
+    <script src="settings.js"></script>
+  </body>
+</html>

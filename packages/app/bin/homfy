@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the homfy CLI bundled with Homfy.app, using the app's own Electron as Node.
+# "Install Command Line Tool" links this script into /usr/local/bin, so resolve that link to find the app.
+script="$0"
+while [ -L "$script" ]; do
+  target=$(readlink "$script")
+  case "$target" in
+    /*) script="$target" ;;
+    *) script="$(dirname "$script")/$target" ;;
+  esac
+done
+resources=$(cd "$(dirname "$script")/.." && pwd)
+ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/Homfy" \
+  "$resources/app.asar.unpacked/node_modules/homfy/dist/cli/main.js" "$@"

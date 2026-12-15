@@ -1,0 +1,21 @@
+# Changelog
+
+## [Unreleased]
+
+## [0.1.2] - 2026-12-14
+
+### Fixed
+
+- Restart to Update now quits and installs the update while the Homfy window is open, instead of only hiding the window.
+
+## [0.1.1] - 2026-12-14
+
+### Added
+
+- Install Command Line Tool, in the Homfy menu and Settings on macOS, links a `homfy` command into `/usr/local/bin` that runs the app's bundled CLI, asking for an administrator password when needed.
+
+## [0.1.0] - 2026-12-14
+
+### Added
+
+- Desktop app that shows the Homfy web UI from a local server it runs or reuses, or from a Homfy on another computer, in the menu bar, the Dock, or neither, with open at login and confirmed updates from GitHub Releases.
