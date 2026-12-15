@@ -1,6 +1,6 @@
 {
   "name": "homfy-app",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Desktop app for Homfy: runs a local server or connects to one, from the menu bar or Dock",
   "license": "MIT",
