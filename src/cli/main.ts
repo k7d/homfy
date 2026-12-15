@@ -12,7 +12,7 @@ import {
   history,
   login,
   logout,
-  ConnectionError,
+  ConnectionRefusedError,
   installPlugin,
   plugins,
   printInstalled,
@@ -233,7 +233,7 @@ const onServerOrLocally = async <T>(
   try {
     return await remote(opts);
   } catch (err) {
-    if (!(err instanceof ConnectionError) || !LOCAL_HOSTS.includes(opts.host)) throw err;
+    if (!(err instanceof ConnectionRefusedError) || !LOCAL_HOSTS.includes(opts.host)) throw err;
     return local(join(resolveHome(), "plugins"));
   }
 };

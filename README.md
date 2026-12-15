@@ -65,7 +65,7 @@ export default function (plugin: PluginAPI) {
 }
 ```
 
-Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
+Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
 
 ## Writing a script
 
@@ -119,7 +119,7 @@ trigger({
 
 `homfy serve` also serves a web UI at `http://localhost:7331`. It lists objects by plugin with live values, controls for writable properties, action buttons, renaming, and history charts for numbers and booleans.
 
-Without users, the UI only works on the machine running Homfy: the API rejects browser requests from other addresses. To use it from a phone or another computer, add users and bind Homfy to your network.
+Without users, Homfy only works on the machine running it: the API rejects every client on another machine, browser or not. To use it from a phone or another computer, add users and bind Homfy to your network.
 
 To work on the UI with hot reload, run `homfy serve` and then `npm run dev:ui` in `homfy/`. It proxies the API to port 7331, or to `HOMFY_PORT`.
 

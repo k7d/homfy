@@ -1,5 +1,6 @@
 import type { HomfyEvent } from "../core/events.js";
 import type { PropertyValue } from "../core/types.js";
+import { request } from "node:http";
 import { hostname } from "node:os";
 import { writeClientSettings } from "../core/settings.js";
 import type { InstalledPlugin, InstallOptions, UpdateResult } from "../plugins/install.js";
@@ -20,30 +21,53 @@ const headers = (opts: ClientOptions) => ({
   ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
 });
 
-/** The server did not answer, as when it is not running. */
-export class ConnectionError extends Error {}
+const apiUrl = (opts: ClientOptions, method: string) =>
+  `http://${opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}/api/${method}`;
+
+/** Nothing listens on the server's address, as when it is not running. */
+export class ConnectionRefusedError extends Error {}
+
+/**
+ * POST without a response timeout: installing a plugin answers only once npm finishes, which can take longer
+ * than fetch waits for response headers.
+ */
+const post = (opts: ClientOptions, method: string, payload: string) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = request(apiUrl(opts, method), { method: "POST", headers: headers(opts) }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => (body += chunk));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      res.on("error", reject);
+    });
+    // Give up on an unreachable host after 10 seconds, as fetch did, but wait as long as the answer takes.
+    req.on("socket", (socket) => {
+      if (!socket.connecting) return;
+      socket.setTimeout(10_000, () => req.destroy(new Error("timed out")));
+      socket.once("connect", () => socket.setTimeout(0));
+    });
+    req.on("error", (err: NodeJS.ErrnoException) => {
+      const msg = `Cannot connect to Homfy server at ${opts.host}:${opts.port}`;
+      if (err.code === "ECONNREFUSED") reject(new ConnectionRefusedError(`${msg}. Is it running?`));
+      else reject(new Error(`${msg}: ${err.message}`));
+    });
+    req.end(payload);
+  });
 
 const rpc = async (opts: ClientOptions, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
-  const url = `http://${opts.host}:${opts.port}/api/${method}`;
-  let res: Response;
-  try {
-    res = await fetch(url, { method: "POST", headers: headers(opts), body: JSON.stringify(params) });
-  } catch {
-    throw new ConnectionError(`Cannot connect to Homfy server at ${opts.host}:${opts.port}. Is it running?`);
-  }
+  const res = await post(opts, method, JSON.stringify(params));
 
   let data: unknown;
-  const body = await res.text();
   try {
-    data = JSON.parse(body);
+    data = JSON.parse(res.body);
   } catch {
-    throw new Error(`Unexpected error: ${body}`);
+    throw new Error(`Unexpected error: ${res.body}`);
   }
 
   if (res.status === 401 && !opts.token && !method.startsWith("auth.")) {
     throw new Error("This Homfy requires a login. Run `homfy login <user>`, or set HOMFY_TOKEN.");
   }
-  if (!res.ok) {
+  if (res.status < 200 || res.status >= 300) {
     throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
   }
   return data;
@@ -369,7 +393,7 @@ export interface WatchOptions {
 }
 
 export const watch = async (opts: ClientOptions, filter?: string, watchOpts: WatchOptions = {}) => {
-  const url = `http://${opts.host}:${opts.port}/api/props.watch`;
+  const url = apiUrl(opts, "props.watch");
   const showTimestamp = watchOpts.timestamp ?? false;
 
   let aborted = false;

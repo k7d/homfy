@@ -37,14 +37,16 @@ type Env = {
 };
 
 /**
- * A request without an Origin header from this machine, such as the CLI or a script. In-process
- * requests from the MCP endpoint have no socket; MCP only listens on loopback and checks its own clients.
+ * A request from this machine. In-process requests from the MCP endpoint have no socket; MCP only
+ * listens on loopback and checks its own clients.
  */
-const isLocalClient = (c: Context<Env>) => {
-  if (c.req.header("origin")) return false;
+const isFromThisMachine = (c: Context<Env>) => {
   const socket = c.env?.incoming?.socket;
   return !socket || LOOPBACK_ADDRESSES.has(socket.remoteAddress ?? "");
 };
+
+/** A request without an Origin header from this machine, such as the CLI or a script. */
+const isLocalClient = (c: Context<Env>) => !c.req.header("origin") && isFromThisMachine(c);
 
 const isAllowedOrigin = (origin: string, host: string | undefined, authEnabled: boolean) => {
   try {
@@ -196,7 +198,8 @@ export const createHttpServer = (
 
   // Block web pages from driving the API: reject browser requests from other sites, and, on loopback
   // binds, requests whose Host is not localhost (DNS rebinding). The CLI sends no Origin header.
-  // Once users exist, every client except local ones needs a login session.
+  // Without users, only this machine may use the API; once users exist, every client except local ones
+  // needs a login session.
   let boundHost = "";
   const validateHost = localhostHostValidation();
   app.use("/api/*", async (c, next) => {
@@ -204,6 +207,11 @@ export const createHttpServer = (
     const origin = c.req.header("origin");
     if (origin && !isAllowedOrigin(origin, c.req.header("host"), authEnabled)) {
       throw new HTTPException(403, { message: `Origin not allowed: ${origin}` });
+    }
+    if (!authEnabled && !isFromThisMachine(c) && c.req.path !== "/api/health-check") {
+      throw new HTTPException(403, {
+        message: "Add a user to use Homfy from other machines: homfy user add <name> --admin",
+      });
     }
     const local = isLocalClient(c);
     // API tokens are for clients outside a browser, such as the CLI on another machine.
@@ -297,6 +305,13 @@ export const createHttpServer = (
   });
 
   // Install, uninstall and update run on this machine, so a CLI on another machine manages this server's plugins.
+  // Installing runs the plugin's code, so web pages may not ask for it, even ones allowed to use the rest of the
+  // API, such as another app on localhost, which a logged-in admin's session cookie would reach.
+  const requirePluginAdmin = (c: Context<Env>, what: string) => {
+    if (c.req.header("origin")) throw new HTTPException(403, { message: `Browsers can't ${what}` });
+    requireAdmin(c, what);
+  };
+
   const pluginChange = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
       return await run();
@@ -306,7 +321,7 @@ export const createHttpServer = (
   };
 
   app.post("/api/plugins.install", async (c) => {
-    requireAdmin(c, "install plugins");
+    requirePluginAdmin(c, "install plugins");
     const { source, name, force } = await c.req
       .json<{ source?: unknown; name?: unknown; force?: unknown }>()
       .catch(() => ({}) as Record<string, undefined>);
@@ -316,7 +331,7 @@ export const createHttpServer = (
   });
 
   app.post("/api/plugins.uninstall", async (c) => {
-    requireAdmin(c, "uninstall plugins");
+    requirePluginAdmin(c, "uninstall plugins");
     const { name } = await c.req.json<{ name?: unknown }>().catch(() => ({}) as Record<string, undefined>);
     if (typeof name !== "string" || !name) throw new HTTPException(400, { message: "Missing name" });
     await pluginChange(() => pluginManager.uninstall(name));
@@ -324,7 +339,7 @@ export const createHttpServer = (
   });
 
   app.post("/api/plugins.update", async (c) => {
-    requireAdmin(c, "update plugins");
+    requirePluginAdmin(c, "update plugins");
     const { name } = await c.req.json<{ name?: unknown }>().catch(() => ({}) as Record<string, undefined>);
     return c.json(await pluginChange(() => pluginManager.update(typeof name === "string" && name ? name : undefined)));
   });

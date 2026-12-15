@@ -144,6 +144,26 @@ describe("logins", () => {
     expect((await post("/api/objects.list", { headers: browser(alice.cookie) })).status).toBe(401);
   });
 
+  it.skipIf(!lanAddress)("refuses other machines until users exist, even without a browser", async () => {
+    const remote = { address: lanAddress };
+    expect((await post("/api/objects.list", remote)).status).toBe(403);
+    expect((await post("/api/plugins.install", { ...remote, body: { source: "evil" } })).status).toBe(403);
+    expect((await post("/api/health-check", remote)).status).toBe(200);
+  });
+
+  it("refuses plugin installs from web pages, even with an admin's session", async () => {
+    await addUser(home, "alice", "correct horse", "admin");
+    const alice = await login("alice", "correct horse");
+    // Another app on localhost: its Origin passes the API's check, and the session cookie is same-site.
+    const otherApp = { Origin: "http://localhost:3000", Cookie: alice.cookie! };
+    expect((await post("/api/objects.list", { headers: otherApp })).status).toBe(200);
+    for (const path of ["/api/plugins.install", "/api/plugins.uninstall", "/api/plugins.update"]) {
+      const res = await post(path, { headers: otherApp, body: { source: "evil", name: "evil" } });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/Browsers can't/);
+    }
+  });
+
   it("trusts clients without an Origin on this machine, such as the CLI", async () => {
     await addUser(home, "alice", "correct horse", "admin");
     expect((await post("/api/objects.list")).status).toBe(200);

@@ -53,7 +53,7 @@ export const serve = async (opts: ServeOptions) => {
   await server.listen(settings.server.host, settings.server.port);
   if (!["127.0.0.1", "::1", "localhost"].includes(settings.server.host) && !auth.enabled()) {
     console.warn(
-      "No users are configured, so the web UI only works on this machine. Add one with: homfy user add <name> --admin",
+      "No users are configured, so Homfy only works on this machine. Add one with: homfy user add <name> --admin",
     );
   }
 
