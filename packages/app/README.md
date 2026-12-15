@@ -24,7 +24,9 @@ npm run start:app
 
 ## Releases
 
-`npm run dist` builds a DMG and a zip for Apple silicon and Intel in `release/`. `npm run release` also publishes them, with the `latest-mac.yml` update manifest, to a GitHub release of `k7d/homfy` tagged `app-v<version>`; set `GH_TOKEN`. Versions 0.1.0 to 0.1.2 check `k7d/homfy-app` for updates instead.
+To release, bump `version` in this package and push a matching tag, such as `app-v0.1.3`. The Release app workflow builds, signs and notarizes the app on a GitHub macOS runner and uploads it to a draft release. Publish the draft to make the update available. The workflow needs these repository secrets: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (the contents of the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+
+To build locally, `npm run dist` builds a DMG and a zip for Apple silicon and Intel in `release/`. `npm run release` also publishes them, with the `latest-mac.yml` update manifest, to a GitHub release of `k7d/homfy` tagged `app-v<version>`; set `GH_TOKEN`. Versions 0.1.0 to 0.1.2 check `k7d/homfy-app` for updates instead.
 
 Signing and notarization need a Developer ID Application certificate, plus these environment variables for electron-builder:
 
