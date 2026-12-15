@@ -18,13 +18,13 @@ From the repository root:
 
 ```sh
 npm install
-npm run build --workspace homfy
-npm start --workspace homfy-app
+npm run build
+npm run start:app
 ```
 
 ## Releases
 
-`npm run dist` builds a DMG and a zip for Apple silicon and Intel in `release/`. `npm run release` also publishes them, with the `latest-mac.yml` update manifest, to a GitHub release of `k7d/homfy-app`; set `GH_TOKEN`.
+`npm run dist` builds a DMG and a zip for Apple silicon and Intel in `release/`. `npm run release` also publishes them, with the `latest-mac.yml` update manifest, to a GitHub release of `k7d/homfy` tagged `app-v<version>`; set `GH_TOKEN`. Versions 0.1.0 to 0.1.2 check `k7d/homfy-app` for updates instead.
 
 Signing and notarization need a Developer ID Application certificate, plus these environment variables for electron-builder:
 

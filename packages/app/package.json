@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "homfy": "^0.1.2"
+    "homfy": "*"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -67,7 +67,8 @@
     "publish": {
       "provider": "github",
       "owner": "k7d",
-      "repo": "homfy-app"
+      "repo": "homfy",
+      "tagNamePrefix": "app-v"
     }
   }
 }

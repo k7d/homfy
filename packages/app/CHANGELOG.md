@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Updates come from GitHub releases of `k7d/homfy`, where the app now lives with Homfy core, instead of `k7d/homfy-app`.
+
 ## [0.1.2] - 2026-12-14
 
 ### Fixed

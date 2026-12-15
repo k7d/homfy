@@ -1,0 +1,24 @@
+{
+  "name": "homfy-workspace",
+  "private": true,
+  "description": "Homfy core and desktop app",
+  "workspaces": [
+    "packages/core",
+    "packages/app"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "start:app": "npm start --workspace homfy-app"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.5",
+    "@typescript/native-preview": "^7.0.0-dev.20260305.1",
+    "shx": "^0.4.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
