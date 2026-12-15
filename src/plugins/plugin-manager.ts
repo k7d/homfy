@@ -547,11 +547,17 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
       regenerateSchema();
     },
 
+    // A failed install or update may already have replaced or deleted the plugin's files, so rescan either way.
     install: (source, opts) =>
       serial(async () => {
-        const installed = await install(requirePluginDir(), source, opts);
-        await rescanNow([installed.id]);
-        return installed;
+        let id: string | undefined;
+        try {
+          const installed = await install(requirePluginDir(), source, opts);
+          id = installed.id;
+          return installed;
+        } finally {
+          await rescanNow(id ? [id] : []);
+        }
       }),
 
     uninstall: (name) =>
@@ -562,9 +568,14 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
 
     update: (name) =>
       serial(async () => {
-        const result = await update(requirePluginDir(), name);
-        if (result.updated.length > 0) await rescanNow(result.updated);
-        return result;
+        let changed = name ? [name] : [];
+        try {
+          const result = await update(requirePluginDir(), name);
+          changed = [...result.updated, ...result.failed.map((f) => f.name)];
+          return result;
+        } finally {
+          await rescanNow(changed);
+        }
       }),
 
     rescan: (restart) => serial(() => rescanNow(restart)),

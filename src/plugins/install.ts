@@ -116,10 +116,23 @@ function gitUrlToId(url: string): string {
 
 // ── Shell helpers ───────────────────────────────────────────
 
+/**
+ * Git and ssh ask for passwords and host keys on the terminal, which would stall the server forever on a
+ * private or unknown repository. Make them fail instead, for npm's git dependencies too.
+ */
+const NO_PROMPTS = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
+};
+
 /** Run a command, keeping its output for the error when it fails, since the server has no terminal to show it on. */
 function runCommand(command: string, args: string[], options?: { cwd?: string }): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: options?.cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, {
+      cwd: options?.cwd,
+      env: { ...process.env, ...NO_PROMPTS },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let output = "";
     const collect = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-4000));
     child.stdout.on("data", collect);

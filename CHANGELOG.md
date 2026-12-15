@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- `homfy update --json` prints one object, `{"updated": [...], "failed": [{"name", "error"}]}`, instead of a line per plugin, and exits with code 1 when any plugin fails to update.
+
 ### Added
 
 - Opt-in MCP server at `/mcp` for discovering objects and plugins, reading and setting properties, and running actions over Streamable HTTP. Requires a loopback bind and validates Host and Origin headers.
