@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-16
+
+### Added
+
+- First-run setup selects the first Homfy server found on your local network unless you’ve already made a choice.
+
 ## [0.1.3] - 2026-12-15
 
 ### Changed

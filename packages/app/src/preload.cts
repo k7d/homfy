@@ -8,6 +8,7 @@ declare const globalThis: { location?: { protocol: string } };
 if (globalThis.location?.protocol === "file:") {
   contextBridge.exposeInMainWorld("homfyShell", {
     getState: () => ipcRenderer.invoke("shell:get-state"),
+    discoverServers: () => ipcRenderer.invoke("shell:discover-servers"),
     saveConfig: (config: unknown) => ipcRenderer.invoke("shell:save-config", config),
     chooseHome: () => ipcRenderer.invoke("shell:choose-home"),
     retry: () => ipcRenderer.invoke("shell:retry"),

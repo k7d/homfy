@@ -6,6 +6,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { existsSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { EventBus, HomfyEvent } from "../core/events.js";
 import { filterProps, matchesFilter } from "../core/filter.js";
@@ -180,7 +181,7 @@ const resolveObject = (registry: ObjectRegistry, name: string): HomfyObject => {
 // ── Server factory ──────────────────────────────────────────
 
 export interface HomfyServer {
-  listen(host: string, port: number): Promise<void>;
+  listen(host: string, port: number): Promise<AddressInfo>;
   close(): Promise<void>;
 }
 
@@ -639,16 +640,16 @@ export const createHttpServer = (
         );
       }
       boundHost = host;
-      return new Promise<void>((resolve) => {
+      return new Promise<AddressInfo>((resolve) => {
         serverInstance = serve(
           {
             fetch: app.fetch,
             hostname: host,
             port,
           },
-          () => {
-            console.log(`Homfy server listening on http://${host}:${port}`);
-            resolve();
+          (info) => {
+            console.log(`Homfy server listening on http://${host}:${info.port}`);
+            resolve(info);
           },
         );
       });

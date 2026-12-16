@@ -28,6 +28,7 @@ interface ShellState {
 interface Window {
   homfyShell: {
     getState(): Promise<ShellState>;
+    discoverServers(): Promise<{ name: string; address: string }[]>;
     saveConfig(config: ShellConfig): Promise<{ error?: string }>;
     chooseHome(): Promise<string | undefined>;
     retry(): Promise<void>;

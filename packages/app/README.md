@@ -5,12 +5,14 @@ Desktop app for [Homfy](../homfy). It shows the Homfy web UI in a window, either
 ## Features
 
 - **Local server:** runs the bundled `homfy` server with Electron's own Node, so no separate Node install is needed. If a Homfy already answers on the configured port, such as one started with `homfy serve`, the app uses it and leaves it running on quit. A server the app started stops cleanly when the app quits. Its output goes to `server.log` in the app's log folder.
-- **Remote server:** connects to a Homfy on another computer by address. Sign in with a Homfy user in the window; the session persists across restarts.
+- **Remote server:** first-run setup uses Bonjour to find Homfy servers on your local network and selects the first one unless you’ve already made a choice. Check that you recognize the server and its address, then click Save and sign in. The session persists across restarts. If your network blocks multicast or you use an HTTPS proxy, enter the address manually.
 - **Display:** menu bar (with the Dock icon hidden), Dock, or neither. With neither, open Homfy again from Applications to show its window. Closing the window keeps Homfy running; quit from the menu bar, the app menu, or Settings.
 - **Command line tool (macOS):** Install Command Line Tool, in the Homfy menu or at the bottom of Settings, links `/usr/local/bin/homfy` to a script in the app that runs the bundled CLI with Electron's Node. The link points into the app, so updates keep it current. Commands that install plugins still need npm.
 - **Open at login**, and updates from GitHub Releases that ask before downloading and again before restarting.
 
 Settings live in `shell.json` in the app's user data folder. Homfy's own settings stay in its home directory.
+
+To make a server discoverable on a trusted home network, add a user with `homfy user add <name> --admin`, set `server.host` to the machine's LAN address or `0.0.0.0` in its `settings.json`, and restart the server. The default `127.0.0.1` stays private. Discovered connections use plain HTTP.
 
 ## Development
 

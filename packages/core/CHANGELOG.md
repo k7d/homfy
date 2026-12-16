@@ -20,6 +20,7 @@
 - `homfy install`, `uninstall` and `update` make a running server load, restart or unload the plugin right away, instead of on the next start.
 - `homfy plugins reload [name]` and `POST /api/plugins.reload` load plugins added to the plugins folder by hand and unload removed ones.
 - `homfy install`, `uninstall` and `update` run on the server's machine through `POST /api/plugins.install`, `plugins.uninstall` and `plugins.update`, so they manage a Homfy on another machine with `--host`. They need an admin, refuse requests from browsers, and change the local plugins folder when no local server is running.
+- `homfy serve` advertises itself over Bonjour (`_homfy._tcp`) when listening on the network with at least one user.
 
 ### Changed
 

@@ -113,6 +113,48 @@ legend {
   gap: 6px;
 }
 
+#discovery .row {
+  justify-content: space-between;
+}
+
+#nearby {
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+#nearby button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 5px;
+  padding: 6px 8px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+#nearby button:hover {
+  border-color: var(--accent);
+}
+
+#nearby button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+
+#nearby span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#nearby small {
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
 input[type="text"] {
   flex: 1;
   width: 100%;

@@ -7,6 +7,7 @@ import { createAuth } from "../core/users.js";
 import { createHistoryRecorder } from "../history/recorder.js";
 import { createPluginManager } from "../plugins/plugin-manager.js";
 import { createScriptManager } from "../scripts/script-manager.js";
+import { advertiseServer } from "./discovery.js";
 import { createHttpServer } from "./http-server.js";
 
 export interface ServeOptions {
@@ -50,12 +51,8 @@ export const serve = async (opts: ServeOptions) => {
     history: recorder,
     auth,
   });
-  await server.listen(settings.server.host, settings.server.port);
-  if (!["127.0.0.1", "::1", "localhost"].includes(settings.server.host) && !auth.enabled()) {
-    console.warn(
-      "No users are configured, so Homfy only works on this machine. Add one with: homfy user add <name> --admin",
-    );
-  }
+  const bound = await server.listen(settings.server.host, settings.server.port);
+  const stopAdvertising = advertiseServer(bound, baseDir, auth);
 
   // Graceful shutdown
   let shuttingDown = false;
@@ -71,6 +68,7 @@ export const serve = async (opts: ServeOptions) => {
     hardExit.unref();
 
     console.log("\nShutting down...");
+    await stopAdvertising?.();
     await scriptManager.stop();
     await pluginManager.stopAll();
     clock.stop();

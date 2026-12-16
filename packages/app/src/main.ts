@@ -16,6 +16,7 @@ import {
 import { join } from "node:path";
 import { installCommandLineTool } from "./command-line.js";
 import { loadConfig, parseRemoteUrl, saveConfig, type ShellConfig } from "./config.js";
+import { discoverServers } from "./discovery.js";
 import { createLocalServer, type LocalServer } from "./server.js";
 import { createUpdater, type Updater } from "./updater.js";
 
@@ -273,6 +274,8 @@ const registerIpc = () => {
     version: app.getVersion(),
     status: status(),
   }));
+
+  handle("shell:discover-servers", discoverServers);
 
   handle("shell:save-config", async (raw) => {
     const next = raw as ShellConfig;
