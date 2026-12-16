@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-16
+
+### Changed
+
+- The desktop app now uses Homfy’s logo in the Dock, menu bar and system tray.
+
 ## [0.1.4] - 2026-12-16
 
 ### Added
