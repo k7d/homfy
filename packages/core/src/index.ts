@@ -31,6 +31,7 @@ export type {
   EventListener,
   EventSource,
   HomfyEvent,
+  ObjectChangedEvent,
   ObjectEvent,
   PropertyChangedEvent,
   PropertyCurrentEvent,

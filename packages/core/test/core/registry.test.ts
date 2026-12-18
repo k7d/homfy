@@ -96,7 +96,7 @@ describe("ObjectRegistry", () => {
     it("does not emit event when stashed value matches re-synced value", () => {
       const eventBus = createEventBus();
       const events: HomfyEvent[] = [];
-      eventBus.on((e) => events.push(e));
+      eventBus.on((e) => e.type !== "object_changed" && events.push(e));
       const reg = createObjectRegistry(eventBus);
 
       reg.registerObject("shelly", "sw", { name: "SW" }, "sw");
@@ -248,7 +248,7 @@ describe("ObjectRegistry", () => {
     beforeEach(() => {
       eventBus = createEventBus();
       events = [];
-      eventBus.on((e) => events.push(e));
+      eventBus.on((e) => e.type !== "object_changed" && events.push(e));
       registryWithEvents = createObjectRegistry(eventBus);
     });
 
@@ -323,6 +323,35 @@ describe("ObjectRegistry", () => {
       expect(events.length).toBe(3);
       expect(events[2]!.source).toBe("object"); // default
     });
+
+    it("emits object_changed when objects are added, updated, renamed and removed", () => {
+      const changes: unknown[] = [];
+      eventBus.on((e) => {
+        if (e.type === "object_changed") changes.push([e.change, e.objectName, e.oldName, e.objectId]);
+      });
+
+      registryWithEvents.registerObject("hue", "lr", { name: "LR" }, "livingRoom");
+      registryWithEvents.registerObject("hue", "k", { name: "K" }, "kitchen");
+      registryWithEvents.defineProperty("hue", "lr", "on", { type: "boolean", writable: true });
+      registryWithEvents.defineEvent("hue", "lr", "pressed", {});
+      registryWithEvents.defineAction("hue", "lr", "blink", {});
+      registryWithEvents.renameObject("livingRoom", "lounge");
+      registryWithEvents.renameObject("lounge", "lounge");
+      registryWithEvents.removeObject("hue", "k");
+      registryWithEvents.removeObject("hue", "missing");
+      registryWithEvents.removeAllObjects("hue");
+
+      expect(changes).toEqual([
+        ["added", "livingRoom", undefined, "lr"],
+        ["added", "kitchen", undefined, "k"],
+        ["updated", "livingRoom", undefined, "lr"],
+        ["updated", "livingRoom", undefined, "lr"],
+        ["updated", "livingRoom", undefined, "lr"],
+        ["renamed", "lounge", "livingRoom", "lr"],
+        ["removed", "kitchen", undefined, "k"],
+        ["removed", "lounge", undefined, "lr"],
+      ]);
+    });
   });
 
   describe("object events", () => {
@@ -348,7 +377,7 @@ describe("ObjectRegistry", () => {
     it("emits object_event through event bus", () => {
       const eventBus = createEventBus();
       const events: HomfyEvent[] = [];
-      eventBus.on((e) => events.push(e));
+      eventBus.on((e) => e.type !== "object_changed" && events.push(e));
       const reg = createObjectRegistry(eventBus);
 
       reg.registerObject("shelly", "sw", { name: "SW" }, "wallSwitch");
@@ -369,7 +398,7 @@ describe("ObjectRegistry", () => {
     it("emits event with empty attributes", () => {
       const eventBus = createEventBus();
       const events: HomfyEvent[] = [];
-      eventBus.on((e) => events.push(e));
+      eventBus.on((e) => e.type !== "object_changed" && events.push(e));
       const reg = createObjectRegistry(eventBus);
 
       reg.registerObject("shelly", "sw", { name: "SW" }, "sw");

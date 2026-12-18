@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   rpc,
@@ -39,23 +39,47 @@ const Home = ({ me, onSignOut, onUnauthorized }: { me: Me; onSignOut: () => void
     [onUnauthorized],
   );
 
+  // Values streamed while a reload is in flight, replayed over its result, which may be older.
+  const streamedDuringReload = useRef(new Set<Map<string, [string, string, PropertyValue]>>());
+
   const reload = useCallback(() => {
+    const streamed = new Map<string, [string, string, PropertyValue]>();
+    streamedDuringReload.current.add(streamed);
     Promise.all([rpc<HomfyObject[]>("objects.list"), rpc<PluginInfo[]>("plugins.list")])
       .then(([o, p]) => {
-        setObjects(o);
+        let next = o;
+        for (const [objectName, property, value] of streamed.values()) {
+          next = withValue(next, objectName, property, value);
+        }
+        setObjects(next);
         setPlugins(p);
       })
-      .catch(report);
+      .catch(report)
+      .finally(() => streamedDuringReload.current.delete(streamed));
   }, [report]);
 
   useEffect(() => {
+    // Plugins add an object and then its properties one message at a time, so reload once they settle.
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     const onEvent = (event: WatchEvent) => {
       if (event.type === "object_event") return;
+      if (event.type === "object_changed") {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(reload, 300);
+        return;
+      }
       const value = event.type === "property_current" ? event.value : event.newValue;
+      for (const streamed of streamedDuringReload.current) {
+        streamed.set(`${event.objectName}\0${event.property}`, [event.objectName, event.property, value]);
+      }
       setObjects((current) => current && withValue(current, event.objectName, event.property, value));
     };
     // Reload on every (re)connect: plugins may have added objects while the stream was down.
-    return watch(onEvent, setConnected, reload, onUnauthorized);
+    const stop = watch(onEvent, setConnected, reload, onUnauthorized);
+    return () => {
+      clearTimeout(reloadTimer);
+      stop();
+    };
   }, [reload, onUnauthorized]);
 
   useEffect(() => {

@@ -36,7 +36,19 @@ export interface ObjectEvent {
   timestamp: string;
 }
 
-export type HomfyEvent = PropertyChangedEvent | PropertyCurrentEvent | ObjectEvent;
+/** An object was added, removed or renamed, or got a new property, event or action. */
+export interface ObjectChangedEvent {
+  type: "object_changed";
+  change: "added" | "removed" | "renamed" | "updated";
+  objectName: string;
+  /** The previous name, for renames. */
+  oldName?: string;
+  pluginId: string;
+  objectId: string;
+  timestamp: string;
+}
+
+export type HomfyEvent = PropertyChangedEvent | PropertyCurrentEvent | ObjectEvent | ObjectChangedEvent;
 
 // ── Event bus ───────────────────────────────────────────────
 

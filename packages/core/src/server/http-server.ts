@@ -560,11 +560,18 @@ export const createHttpServer = (
 
     const listener = (event: HomfyEvent) => {
       if (filter) {
-        const fullPath =
-          event.type === "object_event"
-            ? `${event.objectName}.${event.event}`
-            : `${event.objectName}.${event.property}`;
-        if (!matchesFilter(fullPath, filter)) return;
+        if (event.type === "object_changed") {
+          // Match the object part of the filter, so `kitchen.on` still hears about `kitchen` itself.
+          const objectFilter = filter.split(".")[0]!;
+          const names = [event.objectName, ...(event.oldName ? [event.oldName] : [])];
+          if (!names.some((name) => matchesFilter(name, objectFilter))) return;
+        } else {
+          const fullPath =
+            event.type === "object_event"
+              ? `${event.objectName}.${event.event}`
+              : `${event.objectName}.${event.property}`;
+          if (!matchesFilter(fullPath, filter)) return;
+        }
       }
       write(`data: ${JSON.stringify(event)}\n\n`);
     };

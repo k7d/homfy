@@ -36,7 +36,14 @@ export interface HistorySeries {
 export type WatchEvent =
   | { type: "property_current"; objectName: string; property: string; value: PropertyValue }
   | { type: "property_changed"; objectName: string; property: string; newValue: PropertyValue }
-  | { type: "object_event"; objectName: string };
+  | { type: "object_event"; objectName: string }
+  | { type: "object_changed"; objectName: string };
+
+// The server sends a keepalive every 30s, so a longer silence means the connection died without closing,
+// as it can when the computer sleeps or the network changes. The browser may retry on another pooled
+// connection that died the same way, so connecting gets less time, as the server answers right away.
+const STALL_TIMEOUT = 45_000;
+const CONNECT_TIMEOUT = 10_000;
 
 export type Role = "admin" | "member";
 
@@ -68,8 +75,9 @@ export const rpc = async <T>(method: string, params: Record<string, unknown> = {
 };
 
 /**
- * Stream property changes, reconnecting with backoff. `onConnected` runs on every (re)connect, before
- * the server's snapshot of current values arrives, and `onUnauthorized` when the session has ended.
+ * Stream property and object changes, reconnecting with backoff, after a silent stall, and right away when
+ * the page becomes visible or the network comes back. `onConnected` runs on every (re)connect, before the
+ * server's snapshot of current values arrives, and `onUnauthorized` when the session has ended.
  * Returns a function that stops watching.
  */
 export const watch = (
@@ -80,12 +88,34 @@ export const watch = (
 ): (() => void) => {
   let stopped = false;
   let controller = new AbortController();
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  // Set when a reconnect is asked for, so it skips the backoff.
+  let immediate = false;
+  let wakeBackoff: (() => void) | undefined;
+
+  const resetStallTimer = (timeout = STALL_TIMEOUT) => {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => controller.abort(), timeout);
+  };
+
+  const reconnect = () => {
+    immediate = true;
+    controller.abort();
+    wakeBackoff?.();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") reconnect();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("online", reconnect);
 
   const run = async () => {
     let backoff = 1000;
     // eslint-disable-next-line no-unmodified-loop-condition -- set by the returned stop function
     while (!stopped) {
       controller = new AbortController();
+      immediate = false;
+      resetStallTimer(CONNECT_TIMEOUT);
       try {
         const res = await fetch("api/props.watch", {
           method: "POST",
@@ -98,6 +128,7 @@ export const watch = (
           return;
         }
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        resetStallTimer();
         onConnected();
         onStatus(true);
         backoff = 1000;
@@ -106,6 +137,7 @@ export const watch = (
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          resetStallTimer();
           buffer += value;
           let end: number;
           while ((end = buffer.indexOf("\n\n")) !== -1) {
@@ -118,9 +150,18 @@ export const watch = (
       } catch {
         // Reconnect below.
       }
+      clearTimeout(stallTimer);
       if (stopped) return;
+      if (immediate) continue;
       onStatus(false);
-      await new Promise((resolve) => setTimeout(resolve, backoff));
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, backoff);
+        wakeBackoff = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      wakeBackoff = undefined;
       backoff = Math.min(backoff * 2, 30_000);
     }
   };
@@ -128,6 +169,9 @@ export const watch = (
 
   return () => {
     stopped = true;
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("online", reconnect);
+    clearTimeout(stallTimer);
     controller.abort();
   };
 };

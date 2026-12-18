@@ -21,6 +21,7 @@
 - `homfy plugins reload [name]` and `POST /api/plugins.reload` load plugins added to the plugins folder by hand and unload removed ones.
 - `homfy install`, `uninstall` and `update` run on the server's machine through `POST /api/plugins.install`, `plugins.uninstall` and `plugins.update`, so they manage a Homfy on another machine with `--host`. They need an admin, refuse requests from browsers, and change the local plugins folder when no local server is running.
 - `homfy serve` advertises itself over Bonjour (`_homfy._tcp`) when listening on the network with at least one user.
+- `object_changed` events on the event bus and `props.watch` when an object is added, removed or renamed, or gets a new property, event or action. `homfy watch` prints them, and the web UI uses them to keep its object list current.
 
 ### Changed
 

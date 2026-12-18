@@ -1,4 +1,4 @@
-import type { EventBus, EventSource } from "./events.js";
+import type { EventBus, EventSource, ObjectChangedEvent } from "./events.js";
 import { isValidName } from "./names.js";
 import type {
   ActionDef,
@@ -83,6 +83,17 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
 
   const getObjectByName = (name: string): HomfyObject | undefined => [...objects.values()].find((o) => o.name === name);
 
+  const emitChanged = (obj: HomfyObject, change: ObjectChangedEvent["change"], oldName?: string) =>
+    eventBus?.emit({
+      type: "object_changed",
+      change,
+      objectName: obj.name,
+      ...(oldName !== undefined && { oldName }),
+      pluginId: obj.pluginId,
+      objectId: obj.objectId,
+      timestamp: new Date().toISOString(),
+    });
+
   return {
     registerObject(pluginId, objectId, meta, name) {
       const k = key(pluginId, objectId);
@@ -96,7 +107,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         throw new Error(`Object name already in use: ${name}`);
       }
 
-      objects.set(k, {
+      const obj: HomfyObject = {
         pluginId,
         objectId,
         name,
@@ -104,18 +115,20 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         properties: new Map(),
         events: new Map(),
         actions: new Map(),
-      });
+      };
+      objects.set(k, obj);
+      emitChanged(obj, "added");
     },
 
     removeObject(pluginId, objectId) {
       const k = key(pluginId, objectId);
       const obj = objects.get(k);
-      if (obj) {
-        for (const [propName, prop] of obj.properties) {
-          stash.set(`${pluginId}.${objectId}.${propName}`, prop.value);
-        }
+      if (!obj) return;
+      for (const [propName, prop] of obj.properties) {
+        stash.set(`${pluginId}.${objectId}.${propName}`, prop.value);
       }
       objects.delete(k);
+      emitChanged(obj, "removed");
     },
 
     removeAllObjects(pluginId) {
@@ -125,6 +138,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
             stash.set(`${pluginId}.${obj.objectId}.${propName}`, prop.value);
           }
           objects.delete(k);
+          emitChanged(obj, "removed");
         }
       }
     },
@@ -151,6 +165,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         ...(def.statistics && { statistics: def.statistics }),
         value,
       });
+      emitChanged(obj, "updated");
     },
 
     defineEvent(pluginId, objectId, name, def) {
@@ -159,6 +174,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         throw new Error(`Event already defined: ${pluginId}.${objectId}.${name}`);
       }
       obj.events.set(name, def);
+      emitChanged(obj, "updated");
     },
 
     defineAction(pluginId, objectId, name, def) {
@@ -167,6 +183,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         throw new Error(`Action already defined: ${pluginId}.${objectId}.${name}`);
       }
       obj.actions.set(name, { params: def.params ?? [] });
+      emitChanged(obj, "updated");
     },
 
     emitEvent(pluginId, objectId, name, attributes) {
@@ -243,7 +260,9 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         throw new Error(`Object name already in use: ${newName}`);
       }
 
+      if (newName === oldName) return;
       obj.name = newName;
+      emitChanged(obj, "renamed", oldName);
     },
   };
 };

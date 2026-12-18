@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The window no longer shows outdated values after the Mac sleeps or the network changes. It reconnects when the live connection goes silent, when the window is shown again and when the network comes back, and picks up added, removed and renamed devices without a reload.
+
 ## [0.1.8] - 2026-12-18
 
 ### Changed

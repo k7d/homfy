@@ -532,5 +532,10 @@ const printEvent = (event: HomfyEvent, showTimestamp: boolean) => {
       console.log(`${tsPrefix}${black(`${event.objectName}.${event.event}`)}${attrs}`);
       break;
     }
+    case "object_changed": {
+      const detail = event.oldName ? ` (was ${event.oldName})` : "";
+      console.log(`${tsPrefix}${black(event.objectName)} ${event.change}${detail}`);
+      break;
+    }
   }
 };
