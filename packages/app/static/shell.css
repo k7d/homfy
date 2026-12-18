@@ -9,11 +9,7 @@
   --accent: #2f6fed;
   --accent-text: #ffffff;
   --danger: #dc2626;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   color: var(--text);
   background: var(--bg);
