@@ -15,6 +15,7 @@ export interface HistorySettings {
 }
 
 export interface ClientSettings {
+  https?: boolean;
   host?: string;
   port?: number;
   /** API token from `homfy login` or `homfy token create`. */
@@ -27,10 +28,12 @@ export interface Settings {
   history: HistorySettings;
   logLevel: string;
   /**
-   * Used by the CLI to reach a Homfy on another machine, written by `homfy login`. Kept apart from
+   * Used by the desktop app and CLI to reach a Homfy on another machine, written by `homfy login`. Kept apart from
    * `server`, which is where `homfy serve` listens.
    */
   client?: ClientSettings;
+  /** Desktop preferences. A custom local server home can have its own bind address. */
+  app?: { home?: string };
 }
 
 const DEFAULT_SETTINGS: Settings = {

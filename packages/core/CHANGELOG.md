@@ -24,6 +24,8 @@
 
 ### Changed
 
+- The CLI follows desktop server settings, including HTTPS and custom local server homes, and no longer sends the saved token to a different host or port.
+
 - Without users, the HTTP API rejects every client on another machine, not only browsers. Add a user to use Homfy from other machines.
 
 ### Fixed

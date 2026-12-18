@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-18
+
+### Changed
+
+- Share the remote server address with the CLI in `settings.json` and migrate desktop preferences from `shell.json` to the `app` section.
+
 ## [0.1.5] - 2026-12-16
 
 ### Changed

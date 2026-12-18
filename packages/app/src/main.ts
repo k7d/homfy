@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { installCommandLineTool } from "./command-line.js";
 import { loadConfig, parseRemoteUrl, saveConfig, type ShellConfig } from "./config.js";
 import { discoverServers } from "./discovery.js";
-import { createLocalServer, type LocalServer } from "./server.js";
+import { createLocalServer, resolveHome, type LocalServer } from "./server.js";
 import { createUpdater, type Updater } from "./updater.js";
 
 const STATIC_DIR = join(import.meta.dirname, "static");
@@ -285,12 +285,21 @@ const registerIpc = () => {
       return { error: "Enter an address such as homfy.lan:7331 or https://homfy.example.com" };
     }
     const serverChanged = next.mode !== config.mode || next.home !== config.home || next.remoteUrl !== config.remoteUrl;
+    next.configured = true;
+    try {
+      saveConfig(
+        resolveHome(""),
+        next,
+        next.mode !== config.mode || (next.mode === "remote" && next.remoteUrl !== config.remoteUrl),
+      );
+    } catch (error) {
+      return { error: `Could not save settings: ${(error as Error).message}` };
+    }
     if (next.home !== config.home && server) {
       await server.stop();
       server = undefined;
     }
-    config = { ...next, configured: true };
-    saveConfig(config);
+    config = next;
     app.setLoginItemSettings({ openAtLogin: config.openAtLogin });
     applyDisplay();
     settingsWindow?.close();
@@ -345,7 +354,13 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(async () => {
-    config = loadConfig();
+    try {
+      config = loadConfig(resolveHome(""), app.getPath("userData"));
+    } catch (error) {
+      dialog.showErrorBox("Could not load Homfy settings", (error as Error).message);
+      app.quit();
+      return;
+    }
     updater = createUpdater(updateTray);
     registerIpc();
     applyAppMenu();

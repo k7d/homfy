@@ -73,11 +73,17 @@ const resolveHome = (): string => {
 const resolveClientOpts = async (): Promise<ClientOptions> => {
   const opts = program.opts();
   const settings = await readSettings(resolveHome());
+  const { client, app } = settings;
+  const server = !client?.host && app?.home ? (await readSettings(app.home)).server : settings.server;
+  const host = client?.host ?? server.host ?? DEFAULT_HOST;
+  const port = client?.port ?? server.port ?? DEFAULT_PORT;
+  const sameServer = (!opts.host || opts.host === host) && (!opts.port || Number(opts.port) === port);
   return {
-    host: opts.host ?? settings.client?.host ?? settings.server.host ?? DEFAULT_HOST,
-    port: opts.port ? Number(opts.port) : (settings.client?.port ?? settings.server.port ?? DEFAULT_PORT),
+    host: opts.host ?? host,
+    port: opts.port ? Number(opts.port) : port,
+    https: client?.https,
     json: opts.json ?? false,
-    token: process.env.HOMFY_TOKEN || settings.client?.token,
+    token: process.env.HOMFY_TOKEN || (sameServer ? client?.token : undefined),
   };
 };
 

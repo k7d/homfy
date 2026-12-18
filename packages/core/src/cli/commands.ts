@@ -1,6 +1,7 @@
 import type { HomfyEvent } from "../core/events.js";
 import type { PropertyValue } from "../core/types.js";
-import { request } from "node:http";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { hostname } from "node:os";
 import { writeClientSettings } from "../core/settings.js";
 import type { InstalledPlugin, InstallOptions, UpdateResult } from "../plugins/install.js";
@@ -9,6 +10,7 @@ import { black, blue, gray, green, lightGray, orange, purple, red } from "./colo
 // ── HTTP client for CLI → Server communication ──────────────
 
 export interface ClientOptions {
+  https?: boolean;
   host: string;
   port: number;
   json: boolean;
@@ -22,7 +24,7 @@ const headers = (opts: ClientOptions) => ({
 });
 
 const apiUrl = (opts: ClientOptions, method: string) =>
-  `http://${opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}/api/${method}`;
+  `${opts.https ? "https" : "http"}://${opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}/api/${method}`;
 
 /** Nothing listens on the server's address, as when it is not running. */
 export class ConnectionRefusedError extends Error {}
@@ -33,6 +35,7 @@ export class ConnectionRefusedError extends Error {}
  */
 const post = (opts: ClientOptions, method: string, payload: string) =>
   new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const request = opts.https ? httpsRequest : httpRequest;
     const req = request(apiUrl(opts, method), { method: "POST", headers: headers(opts) }, (res) => {
       let body = "";
       res.setEncoding("utf8");
@@ -315,7 +318,7 @@ export const login = async (opts: ClientOptions, home: string, name: string, pas
     password,
     label: `login from ${hostname()}`,
   })) as { token: string; user: { name: string; role: string } };
-  await writeClientSettings(home, { host: opts.host, port: opts.port, token });
+  await writeClientSettings(home, { host: opts.host, port: opts.port, https: opts.https, token });
   if (opts.json) {
     console.log(JSON.stringify({ user, host: opts.host, port: opts.port }));
     return;
@@ -335,7 +338,7 @@ export const logout = async (opts: ClientOptions, home: string, savedHost: strin
     console.error(`Could not revoke the token on the server (${(e as Error).message}); forgetting it anyway`);
   }
   // Keep the server address so `homfy login` can reuse it.
-  await writeClientSettings(home, savedHost ? { host: opts.host, port: opts.port } : undefined);
+  await writeClientSettings(home, savedHost ? { host: opts.host, port: opts.port, https: opts.https } : undefined);
   if (!opts.json) console.log("Logged out");
 };
 

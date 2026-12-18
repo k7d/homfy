@@ -10,7 +10,9 @@ Desktop app for [Homfy](../homfy). It shows the Homfy web UI in a window, either
 - **Command line tool (macOS):** Install Command Line Tool, in the Homfy menu or at the bottom of Settings, links `/usr/local/bin/homfy` to a script in the app that runs the bundled CLI with Electron's Node. The link points into the app, so updates keep it current. Commands that install plugins still need npm.
 - **Open at login**, and updates from GitHub Releases that ask before downloading and again before restarting.
 
-Settings live in `shell.json` in the app's user data folder. Homfy's own settings stay in its home directory.
+The app and CLI share `~/.homfy/settings.json` (or `$HOMFY_HOME/settings.json`). Desktop preferences live under `app`. A remote server uses `client.host`, `client.port` and, for HTTPS, `client.https`. The app uses a browser session; run `homfy login <user>` once for CLI access. Switching servers clears the saved CLI token.
+
+On first launch the app imports its old `shell.json` preferences, keeping an existing CLI server address. Restart the app to pick up server changes made by the CLI.
 
 To make a server discoverable on a trusted home network, add a user with `homfy user add <name> --admin`, set `server.host` to the machine's LAN address or `0.0.0.0` in its `settings.json`, and restart the server. The default `127.0.0.1` stays private. Discovered connections use plain HTTP.
 

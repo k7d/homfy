@@ -10,7 +10,11 @@
   --warn: #b45309;
   --danger: #dc2626;
   --radius: 12px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 15px;
   color: var(--text);
   background: var(--bg);
