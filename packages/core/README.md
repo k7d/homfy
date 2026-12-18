@@ -65,7 +65,7 @@ export default function (plugin: PluginAPI) {
 }
 ```
 
-Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
+Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. The plugin is named after its package or repository without a `homfy-`, `homfy_` or `homfy` prefix, so `homfy-hue` becomes `hue`; `--name` picks another name. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
 
 ## Writing a script
 

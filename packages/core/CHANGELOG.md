@@ -25,6 +25,7 @@
 ### Changed
 
 - The CLI follows desktop server settings, including HTTPS and custom local server homes, and no longer sends the saved token to a different host or port.
+- `homfy install` drops a `homfy-`, `homfy_` or `homfy` prefix from the default plugin name, so `homfy-hue` installs as `hue`. Pass `--name` to keep another name.
 
 - Without users, the HTTP API rejects every client on another machine, not only browsers. Add a user to use Homfy from other machines.
 

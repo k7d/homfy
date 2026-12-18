@@ -79,9 +79,14 @@ function parseNpmSpec(spec: string): NpmSource {
 function npmNameToId(name: string): string {
   // @homfy/shelly → shelly, @scope/pkg → pkg, pkg → pkg
   if (name.startsWith("@") && name.includes("/")) {
-    return name.split("/")[1] ?? name;
+    return stripHomfyPrefix(name.split("/")[1] ?? name);
   }
-  return name;
+  return stripHomfyPrefix(name);
+}
+
+/** homfy-hue, homfy_hue and homfyhue → hue; a bare "homfy" stays as is. */
+function stripHomfyPrefix(name: string): string {
+  return name.match(/^homfy[-_]?([^-_].*)$/i)?.[1] ?? name;
 }
 
 function parseGitUrl(url: string): GitSource {
@@ -111,7 +116,7 @@ function parseGitUrl(url: string): GitSource {
 function gitUrlToId(url: string): string {
   const clean = url.replace(/\.git$/, "").replace(/\/$/, "");
   const parts = clean.split("/");
-  return parts[parts.length - 1] ?? "plugin";
+  return stripHomfyPrefix(parts[parts.length - 1] ?? "plugin");
 }
 
 // ── Shell helpers ───────────────────────────────────────────

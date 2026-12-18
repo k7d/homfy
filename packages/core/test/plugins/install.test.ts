@@ -43,8 +43,18 @@ describe("parseSource", () => {
       type: "npm",
       spec: "homfy-plugin-foo",
       name: "homfy-plugin-foo",
-      id: "homfy-plugin-foo",
+      id: "plugin-foo",
     });
+  });
+
+  it("drops a homfy prefix from the default plugin name", () => {
+    expect(parseSource("homfy_hue").id).toBe("hue");
+    expect(parseSource("homfyhue").id).toBe("hue");
+    expect(parseSource("@someone/homfy-hue@1.0.0").id).toBe("hue");
+    expect(parseSource("github.com/user/homfy_shelly@main").id).toBe("shelly");
+    expect(parseSource("homfy").id).toBe("homfy");
+    expect(parseSource("homfy-").id).toBe("homfy-");
+    expect(parseSource("myhomfy-hue").id).toBe("myhomfy-hue");
   });
 
   it("parses https git URL", () => {
@@ -53,7 +63,7 @@ describe("parseSource", () => {
       type: "git",
       repo: "https://github.com/user/homfy-plugin-bar.git",
       ref: undefined,
-      id: "homfy-plugin-bar",
+      id: "plugin-bar",
     });
   });
 
