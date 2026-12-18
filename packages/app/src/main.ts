@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   shell,
   Tray,
   type IpcMainInvokeEvent,
@@ -184,13 +185,26 @@ const openSettings = () => {
 // ── Menu bar, Dock, or neither ──────────────────────────────
 
 const trayIcon = () => {
-  const icon = nativeImage.createFromPath(join(STATIC_DIR, isMac ? "trayTemplate.png" : "tray.png"));
-  if (isMac) icon.setTemplateImage(true);
+  if (!isMac) return nativeImage.createFromPath(join(STATIC_DIR, "tray.png"));
+  // A template image can't keep the dot's color, so a waiting update picks the variant for the menu bar's appearance.
+  if (updater?.ready)
+    return nativeImage.createFromPath(
+      join(STATIC_DIR, nativeTheme.shouldUseDarkColors ? "trayUpdateDark.png" : "trayUpdate.png"),
+    );
+  const icon = nativeImage.createFromPath(join(STATIC_DIR, "trayTemplate.png"));
+  icon.setTemplateImage(true);
   return icon;
 };
 
+/** The menu item that checks for updates, or restarts into a downloaded one. */
+const updateMenuItem = () =>
+  updater?.ready
+    ? { label: `Restart to Install Homfy ${updater.ready}`, click: () => updater.install() }
+    : { label: "Check for Updates…", click: () => updater.check(true) };
+
 function updateTray() {
   if (!tray) return;
+  tray.setImage(trayIcon());
   const state = server?.state;
   const statusLabel =
     config.mode === "remote"
@@ -208,9 +222,7 @@ function updateTray() {
       { type: "separator" },
       { label: "Open Homfy", click: showMainWindow },
       { label: "Settings…", click: openSettings },
-      updater?.ready
-        ? { label: "Restart to Update", click: () => updater.install() }
-        : { label: "Check for Updates…", click: () => updater.check(true) },
+      updateMenuItem(),
       { type: "separator" },
       { label: "Quit Homfy", click: () => app.quit() },
     ]),
@@ -247,7 +259,7 @@ const applyAppMenu = () => {
               label: "Homfy",
               submenu: [
                 { role: "about" as const },
-                { label: "Check for Updates…", click: () => updater.check(true) },
+                updateMenuItem(),
                 { type: "separator" as const },
                 { label: "Settings…", accelerator: "Cmd+,", click: openSettings },
                 { label: "Install Command Line Tool…", click: () => void installCommandLineTool() },
@@ -371,7 +383,11 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
-    updater = createUpdater(updateTray);
+    updater = createUpdater(() => {
+      updateTray();
+      applyAppMenu();
+    });
+    nativeTheme.on("updated", updateTray);
     registerIpc();
     applyAppMenu();
     applyDisplay();

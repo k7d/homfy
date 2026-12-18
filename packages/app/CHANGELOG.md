@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-18
+
+### Changed
+
+- Updates download in the background without asking. When one is ready, the menu bar icon's dot turns orange and the menu offers to restart and install it.
+
 ## [0.1.7] - 2026-12-18
 
 ### Changed
