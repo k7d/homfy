@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-18
+
+### Changed
+
+- Store desktop profiles, caches, downloads and logs under the Homfy home and share the active remote login with the CLI.
+
+### Fixed
+
+- The bundled CLI reports the desktop version. The installer explains that the command updates with the app.
+
 ## [0.1.6] - 2026-12-18
 
 ### Changed

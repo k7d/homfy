@@ -1,5 +1,6 @@
 // Updates from GitHub Releases, asking before downloading and again before restarting.
 
+import { join } from "node:path";
 import { app, dialog } from "electron";
 import electronUpdater from "electron-updater";
 
@@ -15,6 +16,12 @@ export interface Updater {
 }
 
 export const createUpdater = (onStateChange: () => void): Updater => {
+  // electron-updater uses the OS cache independently of Electron's userData.
+  // Keep the built-in adapter and HTTP executor; only redirect this instance's downloads.
+  Object.defineProperty(autoUpdater["app"], "baseCachePath", {
+    value: join(app.getPath("userData"), "updates"),
+    configurable: true,
+  });
   let manual = false;
   let ready = false;
   autoUpdater.autoDownload = false;

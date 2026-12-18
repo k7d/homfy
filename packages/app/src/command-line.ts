@@ -1,7 +1,7 @@
 // Puts a `homfy` command on the PATH, like VS Code's "Install 'code' command": a link in /usr/local/bin to
 // bin/homfy in the app bundle, which runs the bundled CLI. The link points into the app, so it survives updates.
 
-import { dialog } from "electron";
+import { app, dialog } from "electron";
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -50,9 +50,10 @@ export const installCommandLineTool = async () => {
     return;
   }
 
+  const detail = `${LINK} runs Homfy ${app.getVersion()} and updates with the app. Sign in to your remote server in Homfy to use the same session in Terminal.`;
   const existing = currentLink();
   if (existing === script) {
-    await dialog.showMessageBox({ message: "The homfy command is already installed", detail: LINK });
+    await dialog.showMessageBox({ message: "The homfy command is already installed", detail });
     return;
   }
   if (existing) {
@@ -84,6 +85,6 @@ export const installCommandLineTool = async () => {
   }
   await dialog.showMessageBox({
     message: "The homfy command is installed",
-    detail: `Open a new Terminal window and run homfy --help. It uses this app's Homfy, from ${LINK}.`,
+    detail,
   });
 };

@@ -93,6 +93,24 @@ export const writeClientSettings = async (baseDir: string, client: ClientSetting
   await chmod(settingsPath, 0o600);
 };
 
+/** Fall back to the desktop login only for its exact origin, never another port or protocol. */
+export const readDesktopSession = async (home: string, origin: string): Promise<string | undefined> => {
+  try {
+    const { session, expiresAt, origin: saved } = JSON.parse(await readFile(join(home, "app", "session.json"), "utf8"));
+    if (
+      saved === origin &&
+      typeof expiresAt === "number" &&
+      expiresAt > Date.now() &&
+      typeof session === "string" &&
+      /^[A-Za-z0-9_-]+$/.test(session)
+    )
+      return session;
+  } catch {
+    // Desktop is optional. Missing or invalid sessions are not credentials.
+  }
+  return undefined;
+};
+
 /** Read-only version — returns defaults if settings.json doesn't exist. */
 export const readSettings = async (baseDir: string): Promise<Settings> => {
   const settingsPath = join(baseDir, "settings.json");

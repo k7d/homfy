@@ -2,6 +2,8 @@ import type { HomfyEvent } from "../core/events.js";
 import type { PropertyValue } from "../core/types.js";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { hostname } from "node:os";
 import { writeClientSettings } from "../core/settings.js";
 import type { InstalledPlugin, InstallOptions, UpdateResult } from "../plugins/install.js";
@@ -16,15 +18,22 @@ export interface ClientOptions {
   json: boolean;
   /** API token for a Homfy on another machine, from `homfy token create`. */
   token?: string;
+  session?: string;
 }
 
 const headers = (opts: ClientOptions) => ({
   "Content-Type": "application/json",
-  ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+  ...(opts.token
+    ? { Authorization: `Bearer ${opts.token}` }
+    : opts.session
+      ? { Cookie: `homfy_session=${opts.session}` }
+      : {}),
 });
 
-const apiUrl = (opts: ClientOptions, method: string) =>
-  `${opts.https ? "https" : "http"}://${opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}/api/${method}`;
+export const clientOrigin = (opts: ClientOptions) =>
+  new URL(`${opts.https ? "https" : "http"}://${opts.host.includes(":") ? `[${opts.host}]` : opts.host}:${opts.port}`)
+    .origin;
+const apiUrl = (opts: ClientOptions, method: string) => `${clientOrigin(opts)}/api/${method}`;
 
 /** Nothing listens on the server's address, as when it is not running. */
 export class ConnectionRefusedError extends Error {}
@@ -313,7 +322,7 @@ const formatNumber = (n: number | undefined) => String(Number(n?.toFixed(3)));
 
 /** Trade a name and password for an API token, and save it with the server address for later commands. */
 export const login = async (opts: ClientOptions, home: string, name: string, password: string) => {
-  const { token, user } = (await rpc({ ...opts, token: undefined }, "auth.token", {
+  const { token, user } = (await rpc({ ...opts, token: undefined, session: undefined }, "auth.token", {
     name,
     password,
     label: `login from ${hostname()}`,
@@ -328,6 +337,12 @@ export const login = async (opts: ClientOptions, home: string, name: string, pas
 
 /** Revoke the saved token on the server, then forget it. */
 export const logout = async (opts: ClientOptions, home: string, savedHost: string | undefined) => {
+  if (opts.session && !opts.token) {
+    await rpc(opts, "auth.logout");
+    await rm(join(home, "app", "session.json"), { force: true });
+    if (!opts.json) console.log("Signed out of the shared desktop session");
+    return;
+  }
   if (!opts.token) {
     console.log("Not logged in");
     return;
@@ -437,6 +452,7 @@ export const watch = async (opts: ClientOptions, filter?: string, watchOpts: Wat
         method: "POST",
         headers: headers(opts),
         body: JSON.stringify(filter ? { filter } : {}),
+        redirect: "error",
         signal: controller.signal,
       });
 

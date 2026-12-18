@@ -10,5 +10,6 @@ while [ -L "$script" ]; do
   esac
 done
 resources=$(cd "$(dirname "$script")/.." && pwd)
+HOMFY_APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$resources/../Info.plist") \
 ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/Homfy" \
   "$resources/app.asar.unpacked/node_modules/homfy/dist/cli/main.js" "$@"

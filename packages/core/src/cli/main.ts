@@ -2,9 +2,10 @@
 
 process.title = "homfy";
 
+import { createRequire } from "node:module";
 import { Command } from "commander";
 import { join, resolve } from "node:path";
-import { getHomfyDir, readSettings } from "../core/settings.js";
+import { getHomfyDir, readDesktopSession, readSettings } from "../core/settings.js";
 import { serve } from "../server/main.js";
 import { setColorEnabled } from "./color.js";
 import {
@@ -25,6 +26,7 @@ import {
   uninstallPlugin,
   updatePlugins,
   watch,
+  clientOrigin,
   type ClientOptions,
   type GetOptions,
   type HistoryOptions,
@@ -47,12 +49,13 @@ const DEFAULT_HOST = "localhost";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"];
 const DEFAULT_PORT = 7331;
 
+const { version } = createRequire(import.meta.url)("../../package.json") as { version: string };
 const program = new Command();
 
 program
   .name("homfy")
   .description("An open source platform for managing home objects")
-  .version("0.1.0")
+  .version(process.env.HOMFY_APP_VERSION || version)
   .option("-H, --home <dir>", "Home directory (plugins/, objects/, settings.json)")
   .option("--host <host>", "Server host")
   .option("--port <port>", "Server port", String)
@@ -78,13 +81,16 @@ const resolveClientOpts = async (): Promise<ClientOptions> => {
   const host = client?.host ?? server.host ?? DEFAULT_HOST;
   const port = client?.port ?? server.port ?? DEFAULT_PORT;
   const sameServer = (!opts.host || opts.host === host) && (!opts.port || Number(opts.port) === port);
-  return {
+  const result: ClientOptions = {
     host: opts.host ?? host,
     port: opts.port ? Number(opts.port) : port,
     https: client?.https,
     json: opts.json ?? false,
     token: process.env.HOMFY_TOKEN || (sameServer ? client?.token : undefined),
   };
+  if (!result.token && sameServer && client?.host)
+    result.session = await readDesktopSession(resolveHome(), clientOrigin(result));
+  return result;
 };
 
 program
@@ -203,7 +209,7 @@ program
 
 program
   .command("logout")
-  .description("Revoke and forget the saved API token")
+  .description("Revoke the saved API token or sign out of the shared desktop session")
   .action(async () => {
     const settings = await readSettings(resolveHome());
     await logout(await resolveClientOpts(), resolveHome(), settings.client?.host);

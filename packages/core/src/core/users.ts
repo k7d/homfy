@@ -34,7 +34,7 @@ export interface SessionUser {
 }
 
 interface Session {
-  /** SHA-256 of the session token; the token itself is only ever in the cookie. */
+  /** SHA-256 of the session token; the server never stores the token itself. */
   tokenHash: string;
   name: string;
   /** Fingerprint of the password hash at login, so a password change ends existing sessions. */

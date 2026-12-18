@@ -17,7 +17,8 @@ import { join } from "node:path";
 import { installCommandLineTool } from "./command-line.js";
 import { loadConfig, parseRemoteUrl, saveConfig, type ShellConfig } from "./config.js";
 import { discoverServers } from "./discovery.js";
-import { createLocalServer, resolveHome, type LocalServer } from "./server.js";
+import { home, legacy, remoteSession, selectSession } from "./profile.js";
+import { createLocalServer, type LocalServer } from "./server.js";
 import { createUpdater, type Updater } from "./updater.js";
 
 const STATIC_DIR = join(import.meta.dirname, "static");
@@ -112,7 +113,13 @@ const createMainWindow = () => {
     minHeight: 400,
     title: "Homfy",
     show: false,
-    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      session: remoteSession,
+      preload: PRELOAD,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
   });
   win.once("ready-to-show", () => win.show());
 
@@ -284,14 +291,16 @@ const registerIpc = () => {
     } catch {
       return { error: "Enter an address such as homfy.lan:7331 or https://homfy.example.com" };
     }
-    const serverChanged = next.mode !== config.mode || next.home !== config.home || next.remoteUrl !== config.remoteUrl;
+    const connectionChanged =
+      next.mode !== config.mode || (next.mode === "remote" && next.remoteUrl !== config.remoteUrl);
+    const serverChanged = connectionChanged || next.home !== config.home;
     next.configured = true;
     try {
-      saveConfig(
-        resolveHome(""),
-        next,
-        next.mode !== config.mode || (next.mode === "remote" && next.remoteUrl !== config.remoteUrl),
-      );
+      saveConfig(home, next, connectionChanged);
+      if (connectionChanged) {
+        await selectSession(next.mode === "remote" ? next.remoteUrl : "");
+        mainWindow?.destroy();
+      }
     } catch (error) {
       return { error: `Could not save settings: ${(error as Error).message}` };
     }
@@ -355,7 +364,8 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(async () => {
     try {
-      config = loadConfig(resolveHome(""), app.getPath("userData"));
+      config = loadConfig(home, legacy);
+      await selectSession(homfyUrl() ?? "");
     } catch (error) {
       dialog.showErrorBox("Could not load Homfy settings", (error as Error).message);
       app.quit();
