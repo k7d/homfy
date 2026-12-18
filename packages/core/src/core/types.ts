@@ -42,7 +42,9 @@ export interface HomfyObject {
   readonly pluginId: string;
   readonly objectId: string;
   name: string;
-  readonly meta: ObjectMeta;
+  meta: ObjectMeta;
+  /** Whether the plugin can write a new display name back to the device. */
+  displayNameWritable: boolean;
   readonly properties: Map<string, Property>;
   readonly events: Map<string, EventDef>;
   readonly actions: Map<string, ActionDef>;
@@ -68,6 +70,13 @@ export interface ObjectHandle {
   defineEvent(name: string, def?: EventDef): void;
   emitEvent(name: string, attributes?: Record<string, unknown>): void;
   defineAction(name: string, handler: (...args: unknown[]) => Promise<unknown> | unknown, params?: string[]): void;
+  /** Show a new display name (`meta.name`), for example after the device was renamed in its own app. */
+  setDisplayName(name: string): void;
+  /**
+   * Let people change the display name from Homfy. The handler writes the name to the device and
+   * throws when it can't; Homfy then shows the new name.
+   */
+  onDisplayNameSet(handler: (name: string) => Promise<void> | void): void;
 }
 
 /**
@@ -141,6 +150,9 @@ export type WorkerToMainMessage =
   | { kind: "define-event"; objectId: string; name: string; def: EventDef }
   | { kind: "emit-event"; objectId: string; name: string; attributes: Record<string, unknown> }
   | { kind: "define-action"; objectId: string; name: string; params: string[] }
+  | { kind: "set-display-name"; objectId: string; name: string }
+  | { kind: "define-display-name-handler"; objectId: string }
+  // Reply to action-invoke and display-name-set-request
   | { kind: "action-result"; requestId: string; value: unknown; error?: string }
   | { kind: "log"; level: "info" | "warn" | "error"; msg: string }
   | { kind: "ready" }
@@ -149,6 +161,7 @@ export type WorkerToMainMessage =
 export type MainToWorkerMessage =
   | { kind: "property-set-request"; objectId: string; name: string; value: PropertyValue }
   | { kind: "action-invoke"; requestId: string; objectId: string; name: string; args: unknown[] }
+  | { kind: "display-name-set-request"; requestId: string; objectId: string; name: string }
   | { kind: "stop" };
 
 // ── Script ↔ Main message protocol ─────────────────────────

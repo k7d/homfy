@@ -16,6 +16,7 @@ export interface Actions {
   setProperty(objectName: string, property: string, value: PropertyValue): Promise<void>;
   runAction(objectName: string, action: string, args: unknown[]): Promise<void>;
   rename(oldName: string, newName: string): Promise<void>;
+  setDisplayName(objectName: string, displayName: string): Promise<void>;
 }
 
 const withValue = (objects: HomfyObject[], objectName: string, property: string, value: PropertyValue) =>
@@ -95,6 +96,7 @@ const Home = ({ me, onSignOut, onUnauthorized }: { me: Me; onSignOut: () => void
       runAction: (objectName, action, args) =>
         rpc("actions.run", { name: `${objectName}.${action}`, args }).then(() => undefined, report),
       rename: (oldName, newName) => rpc("objects.rename", { oldName, newName }).then(reload, report),
+      setDisplayName: (name, displayName) => rpc("objects.setDisplayName", { name, displayName }).then(reload, report),
     }),
     [reload, report],
   );

@@ -3,6 +3,46 @@ import type { HomfyObject, HomfyProperty, PropertyValue } from "./api";
 import type { Actions } from "./App";
 import { HistoryChart } from "./HistoryChart";
 
+/** Text that turns into a field on click. Enter commits a changed value; Escape or blur cancels. */
+const EditableText = ({
+  className,
+  label,
+  value,
+  onCommit,
+}: {
+  className: string;
+  label: string;
+  value: string;
+  onCommit: (value: string) => void;
+}) => {
+  const [draft, setDraft] = useState<string>();
+  if (draft === undefined) {
+    return (
+      <button className={className} title="Rename" onClick={() => setDraft(value)}>
+        {value}
+      </button>
+    );
+  }
+  const finish = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") setDraft(undefined);
+    if (e.key !== "Enter") return;
+    const next = draft.trim();
+    if (next && next !== value) onCommit(next);
+    setDraft(undefined);
+  };
+  return (
+    <input
+      className={`field ${className}-input`}
+      aria-label={label}
+      autoFocus
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={finish}
+      onBlur={() => setDraft(undefined)}
+    />
+  );
+};
+
 const formatNumber = (n: number) => String(Number(n.toFixed(3)));
 
 const hasHistory = (p: HomfyProperty) =>
@@ -130,7 +170,6 @@ const ActionButton = ({ name, params, run }: { name: string; params: string[]; r
 
 export const ObjectCard = ({ object, actions, admin }: { object: HomfyObject; actions: Actions; admin: boolean }) => {
   const [chart, setChart] = useState<string>();
-  const [renaming, setRenaming] = useState<string>();
 
   const power =
     object.properties.on?.type === "boolean" && object.properties.on.writable ? object.properties.on : undefined;
@@ -162,34 +201,33 @@ export const ObjectCard = ({ object, actions, admin }: { object: HomfyObject; ac
     </div>
   );
 
-  const finishRename = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") setRenaming(undefined);
-    if (e.key !== "Enter" || renaming === undefined) return;
-    if (renaming && renaming !== object.name) void actions.rename(object.name, renaming);
-    setRenaming(undefined);
-  };
+  const title = object.meta.name ?? object.name;
 
   return (
     <article className="card">
       <header className="card-header">
         <div className="titles">
-          <h3>{object.meta.name ?? object.name}</h3>
-          {!admin ? (
-            <span className="object-name">{object.name}</span>
-          ) : renaming === undefined ? (
-            <button className="object-name" title="Rename" onClick={() => setRenaming(object.name)}>
-              {object.name}
-            </button>
-          ) : (
-            <input
-              className="field object-name-input"
-              aria-label="Object name"
-              autoFocus
-              value={renaming}
-              onChange={(e) => setRenaming(e.target.value)}
-              onKeyDown={finishRename}
-              onBlur={() => setRenaming(undefined)}
+          <h3>
+            {admin && object.displayNameWritable ? (
+              <EditableText
+                className="display-name"
+                label="Device name"
+                value={title}
+                onCommit={(name) => void actions.setDisplayName(object.name, name)}
+              />
+            ) : (
+              title
+            )}
+          </h3>
+          {admin ? (
+            <EditableText
+              className="object-name"
+              label="Object name"
+              value={object.name}
+              onCommit={(name) => void actions.rename(object.name, name)}
             />
+          ) : (
+            <span className="object-name">{object.name}</span>
           )}
         </div>
         {power && <Switch on={power.value === true} onChange={set("on")} label={`${object.name} on`} />}

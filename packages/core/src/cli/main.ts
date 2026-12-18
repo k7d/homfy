@@ -21,6 +21,7 @@ import {
   printUpdated,
   reloadPlugins,
   rename,
+  setDisplayName,
   run,
   set,
   uninstallPlugin,
@@ -170,6 +171,13 @@ objectCmd
   .description("Rename an object (e.g. homfy object rename livingRoom kitchen)")
   .action(async (oldName: string, newName: string) => {
     await rename(await resolveClientOpts(), oldName, newName);
+  });
+
+objectCmd
+  .command("display-name <name> <displayName>")
+  .description('Rename the device behind an object (e.g. homfy object display-name kitchenLamp "Kitchen lamp")')
+  .action(async (name: string, displayName: string) => {
+    await setDisplayName(await resolveClientOpts(), name, displayName);
   });
 
 const userCmd = program.command("user").description("Manage users who can log in to the web UI");

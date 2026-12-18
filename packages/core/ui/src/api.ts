@@ -15,6 +15,7 @@ export interface HomfyObject {
   objectId: string;
   name: string;
   meta: { name?: string };
+  displayNameWritable?: boolean;
   properties: Record<string, HomfyProperty>;
   actions: Record<string, { params: string[] }>;
 }

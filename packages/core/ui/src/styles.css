@@ -170,6 +170,7 @@ main {
 }
 
 .titles {
+  flex: 1;
   min-width: 0;
 }
 
@@ -191,6 +192,27 @@ main {
 
 .object-name:hover {
   color: var(--accent);
+}
+
+.display-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: text;
+  font: inherit;
+  text-align: left;
+}
+
+.display-name:hover {
+  color: var(--accent);
+}
+
+.field.display-name-input {
+  width: 100%;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
 }
 
 .object-name-input {

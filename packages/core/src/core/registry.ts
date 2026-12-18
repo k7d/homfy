@@ -60,6 +60,8 @@ export interface ObjectRegistry {
   ): void;
 
   renameObject(oldName: string, newName: string): void;
+  setDisplayName(pluginId: string, objectId: string, name: string): void;
+  setDisplayNameWritable(pluginId: string, objectId: string): void;
 }
 
 const key = (pluginId: string, objectId: string) => `${pluginId}.${objectId}`;
@@ -112,6 +114,7 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
         objectId,
         name,
         meta,
+        displayNameWritable: false,
         properties: new Map(),
         events: new Map(),
         actions: new Map(),
@@ -263,6 +266,20 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
       if (newName === oldName) return;
       obj.name = newName;
       emitChanged(obj, "renamed", oldName);
+    },
+
+    setDisplayName(pluginId, objectId, name) {
+      const obj = requireObject(pluginId, objectId);
+      if (obj.meta.name === name) return;
+      obj.meta = { ...obj.meta, name };
+      emitChanged(obj, "updated");
+    },
+
+    setDisplayNameWritable(pluginId, objectId) {
+      const obj = requireObject(pluginId, objectId);
+      if (obj.displayNameWritable) return;
+      obj.displayNameWritable = true;
+      emitChanged(obj, "updated");
     },
   };
 };

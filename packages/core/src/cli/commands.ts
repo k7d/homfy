@@ -294,6 +294,15 @@ export const rename = async (opts: ClientOptions, oldName: string, newName: stri
   console.log(`Renamed ${oldName} → ${newName}`);
 };
 
+export const setDisplayName = async (opts: ClientOptions, name: string, displayName: string) => {
+  await rpc(opts, "objects.setDisplayName", { name, displayName });
+  if (opts.json) {
+    console.log(JSON.stringify({ name, displayName }));
+    return;
+  }
+  console.log(`Renamed the device of ${name} to "${displayName}"`);
+};
+
 export const run = async (opts: ClientOptions, name: string, rawArgs: string[]) => {
   // Parse each argument: try JSON first (booleans, numbers), fall back to string
   const args = rawArgs.map((a) => {

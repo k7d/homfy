@@ -121,6 +121,7 @@ const serializeObject = (o: HomfyObject) => ({
   objectId: o.objectId,
   name: o.name,
   meta: o.meta,
+  displayNameWritable: o.displayNameWritable,
   properties: Object.fromEntries(o.properties),
   events: Object.fromEntries(o.events),
   actions: Object.fromEntries(o.actions),
@@ -380,6 +381,21 @@ export const createHttpServer = (
 
     const obj = registry.getObjectByName(newName);
     return c.json(serializeObject(obj!));
+  });
+
+  app.post("/api/objects.setDisplayName", async (c) => {
+    requireAdmin(c, "rename devices");
+    const { name, displayName } = await c.req.json<{ name: string; displayName: unknown }>();
+    const trimmed = typeof displayName === "string" ? displayName.trim() : "";
+    if (!trimmed) throw new HTTPException(400, { message: "displayName must be a non-empty string" });
+
+    try {
+      await pluginManager.setDisplayName(name, trimmed);
+    } catch (e) {
+      throw new HTTPException(400, { message: (e as Error).message });
+    }
+
+    return c.json(serializeObject(resolveObject(registry, name)));
   });
 
   // ── props ───────────────────────────────────────────────

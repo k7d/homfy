@@ -36,6 +36,7 @@ const pendingClientSets = new Set<string>();
 const createObjectHandle = (objectId: string): ObjectHandle => {
   const setHandlers = new Map<string, (value: PropertyValue) => Promise<void> | void>();
   const actionHandlers = new Map<string, (...args: unknown[]) => Promise<unknown> | unknown>();
+  let displayNameHandler: ((name: string) => Promise<void> | void) | undefined;
 
   const handle: ObjectHandle = {
     defineProperty(name: string, def: PropertyDef) {
@@ -65,12 +66,20 @@ const createObjectHandle = (objectId: string): ObjectHandle => {
       actionHandlers.set(name, handler);
       send({ kind: "define-action", objectId, name, params: params ?? [] });
     },
+    setDisplayName(name: string) {
+      send({ kind: "set-display-name", objectId, name });
+    },
+    onDisplayNameSet(handler: (name: string) => Promise<void> | void) {
+      displayNameHandler = handler;
+      send({ kind: "define-display-name-handler", objectId });
+    },
   };
 
   return new Proxy(handle, {
     get(target, prop) {
       if (prop === "_setHandlers") return setHandlers;
       if (prop === "_actionHandlers") return actionHandlers;
+      if (prop === "_displayNameHandler") return displayNameHandler;
       return Reflect.get(target, prop);
     },
   });
@@ -211,6 +220,23 @@ const run = async () => {
               level: "warn",
               msg: `No onSet handler for ${msg.objectId}.${msg.name}`,
             });
+          }
+          break;
+        }
+
+        case "display-name-set-request": {
+          const handle = objectHandles.get(msg.objectId);
+          const handler = (handle as unknown as { _displayNameHandler?: (name: string) => Promise<void> | void })
+            ?._displayNameHandler;
+          try {
+            if (!handle || !handler) throw new Error(`${msg.objectId} can't be renamed`);
+            await handler(msg.name);
+            handle.setDisplayName(msg.name);
+            send({ kind: "action-result", requestId: msg.requestId, value: null });
+          } catch (err) {
+            // Only the message: it's shown to the person who renamed the device
+            const error = err instanceof Error ? err.message : String(err);
+            send({ kind: "action-result", requestId: msg.requestId, value: null, error });
           }
           break;
         }

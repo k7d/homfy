@@ -65,6 +65,8 @@ export default function (plugin: PluginAPI) {
 }
 ```
 
+The `name` given to `registerObject` is the object's display name. Call `light.setDisplayName(name)` when the device reports a new name. Register `light.onDisplayNameSet(async (name) => { ... })` to let admins rename the device from Homfy: write the name to the device and throw if that fails. Homfy then shows the new name.
+
 Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. The plugin is named after its package or repository without a `homfy-`, `homfy_` or `homfy` prefix, so `homfy-hue` becomes `hue`; `--name` picks another name. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
 
 ## Writing a script
@@ -165,27 +167,28 @@ Set such a token as `HOMFY_TOKEN`, or as `client.token` in `settings.json`. Othe
 
 All endpoints are `POST` with JSON bodies, RPC-style:
 
-| Endpoint            | Description                                           |
-| ------------------- | ----------------------------------------------------- |
-| `health-check`      | Server status and uptime                              |
-| `plugins.list`      | List loaded plugins                                   |
-| `plugins.reload`    | Load added plugins, unload removed ones (admin)       |
-| `plugins.install`   | Install a plugin from npm or git (admin)              |
-| `plugins.uninstall` | Remove an installed plugin (admin)                    |
-| `plugins.update`    | Update one installed plugin, or all (admin)           |
-| `objects.list`      | List all objects with properties                      |
-| `objects.get`       | Get a single object                                   |
-| `objects.rename`    | Rename an object                                      |
-| `props.get`         | Get a property value                                  |
-| `props.set`         | Set a writable property                               |
-| `props.watch`       | SSE stream for property changes                       |
-| `actions.list`      | List available actions                                |
-| `actions.run`       | Invoke an action                                      |
-| `history.get`       | Recorded property changes                             |
-| `auth.me`           | Whether login is required, and who is logged in       |
-| `auth.login`        | Log in and set the session cookie                     |
-| `auth.token`        | Trade a name and password for an API token            |
-| `auth.logout`       | End the current session, or revoke the API token used |
+| Endpoint                 | Description                                                             |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `health-check`           | Server status and uptime                                                |
+| `plugins.list`           | List loaded plugins                                                     |
+| `plugins.reload`         | Load added plugins, unload removed ones (admin)                         |
+| `plugins.install`        | Install a plugin from npm or git (admin)                                |
+| `plugins.uninstall`      | Remove an installed plugin (admin)                                      |
+| `plugins.update`         | Update one installed plugin, or all (admin)                             |
+| `objects.list`           | List all objects with properties                                        |
+| `objects.get`            | Get a single object                                                     |
+| `objects.rename`         | Rename an object                                                        |
+| `objects.setDisplayName` | Rename the device behind an object, when its plugin supports it (admin) |
+| `props.get`              | Get a property value                                                    |
+| `props.set`              | Set a writable property                                                 |
+| `props.watch`            | SSE stream for property changes                                         |
+| `actions.list`           | List available actions                                                  |
+| `actions.run`            | Invoke an action                                                        |
+| `history.get`            | Recorded property changes                                               |
+| `auth.me`                | Whether login is required, and who is logged in                         |
+| `auth.login`             | Log in and set the session cookie                                       |
+| `auth.token`             | Trade a name and password for an API token                              |
+| `auth.logout`            | End the current session, or revoke the API token used                   |
 
 All paths are prefixed with `/api/` (e.g. `POST /api/objects.list`).
 

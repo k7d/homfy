@@ -35,6 +35,8 @@ export interface PluginManager {
   getPlugins(): readonly PluginInfo[];
   requestSetProperty(pluginId: string, objectId: string, name: string, value: PropertyValue): void;
   renameObject(oldName: string, newName: string): void;
+  /** Ask the owning plugin to rename the device, which then shows the new display name. */
+  setDisplayName(objectName: string, displayName: string): Promise<void>;
   /** Forward a set-ref from scripts to the owning plugin's worker. */
   setRef(objectName: string, propertyName: string, value: PropertyValue): void;
   /** Invoke an action on a plugin object. Returns the action result. */
@@ -97,6 +99,37 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
     data.name = name;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
+  };
+
+  /** Send a request to a plugin's worker and wait for its action-result reply. */
+  const request = (
+    pluginId: string,
+    timeoutMessage: string,
+    message: (requestId: string) => MainToWorkerMessage,
+  ): Promise<unknown> => {
+    const worker = plugins.get(pluginId)?.worker;
+    if (!worker) return Promise.reject(new Error(`Plugin not running: ${pluginId}`));
+
+    const requestId = `act_${nextActionRequestId++}`;
+    return new Promise((res, rej) => {
+      const timeout = setTimeout(() => {
+        pendingActionRequests.delete(requestId);
+        rej(new Error(timeoutMessage));
+      }, 30_000);
+
+      pendingActionRequests.set(requestId, {
+        resolve: (v) => {
+          clearTimeout(timeout);
+          res(v);
+        },
+        reject: (e) => {
+          clearTimeout(timeout);
+          rej(e);
+        },
+      });
+
+      worker.postMessage(message(requestId));
+    });
   };
 
   // ── Name resolution ───────────────────────────────────────
@@ -185,6 +218,22 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
               scheduleSchemaRegen();
             } catch (err) {
               log(pluginId, "error", `Failed to define action: ${err}`);
+            }
+            break;
+
+          case "set-display-name":
+            try {
+              registry.setDisplayName(pluginId, msg.objectId, msg.name);
+            } catch (err) {
+              log(pluginId, "error", `Failed to set display name: ${err}`);
+            }
+            break;
+
+          case "define-display-name-handler":
+            try {
+              registry.setDisplayNameWritable(pluginId, msg.objectId);
+            } catch (err) {
+              log(pluginId, "error", `Failed to define display name handler: ${err}`);
             }
             break;
 
@@ -647,35 +696,13 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
     },
 
     invokeAction(pluginId: string, objectId: string, actionName: string, args: unknown[]): Promise<unknown> {
-      const managed = plugins.get(pluginId);
-      if (!managed?.worker) return Promise.reject(new Error(`Plugin not running: ${pluginId}`));
-
-      const requestId = `act_${nextActionRequestId++}`;
-      return new Promise((res, rej) => {
-        const timeout = setTimeout(() => {
-          pendingActionRequests.delete(requestId);
-          rej(new Error(`Action timed out: ${actionName}`));
-        }, 30_000);
-
-        pendingActionRequests.set(requestId, {
-          resolve: (v) => {
-            clearTimeout(timeout);
-            res(v);
-          },
-          reject: (e) => {
-            clearTimeout(timeout);
-            rej(e);
-          },
-        });
-
-        managed.worker!.postMessage({
-          kind: "action-invoke",
-          requestId,
-          objectId,
-          name: actionName,
-          args,
-        } satisfies MainToWorkerMessage);
-      });
+      return request(pluginId, `Action timed out: ${actionName}`, (requestId) => ({
+        kind: "action-invoke",
+        requestId,
+        objectId,
+        name: actionName,
+        args,
+      }));
     },
 
     renameObject(oldName: string, newName: string) {
@@ -686,6 +713,18 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
 
       // Persist into object JSON
       writeNameToObjectJson(obj.pluginId, obj.objectId, newName);
+    },
+
+    async setDisplayName(objectName: string, displayName: string) {
+      const obj = registry.getObjectByName(objectName);
+      if (!obj) throw new Error(`Object not found: ${objectName}`);
+      if (!obj.displayNameWritable) throw new Error(`${objectName} can't be renamed`);
+      await request(obj.pluginId, `Renaming ${objectName} timed out`, (requestId) => ({
+        kind: "display-name-set-request",
+        requestId,
+        objectId: obj.objectId,
+        name: displayName,
+      }));
     },
 
     getConfigProperties(pluginId: string, objectId: string): ConfigProperty[] {
