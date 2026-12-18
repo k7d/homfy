@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.9] - 2026-12-18
+
+### Added
+
+- Rename a Hue or Shelly device by clicking its card's title. The new name is written to the device, and names changed in the Hue or Shelly app show up right away.
 
 ### Fixed
 
