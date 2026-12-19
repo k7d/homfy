@@ -31,6 +31,7 @@
 - `homfy install` drops a `homfy-`, `homfy_` or `homfy` prefix from the default plugin name, so `homfy-hue` installs as `hue`. Pass `--name` to keep another name.
 
 - Without users, the HTTP API rejects every client on another machine, not only browsers. Add a user to use Homfy from other machines.
+- The core now shares its version with the desktop app and releases together with it, so this release jumps from 0.1.2 to the app's next version.
 
 ### Fixed
 

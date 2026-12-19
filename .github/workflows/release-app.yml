@@ -1,5 +1,6 @@
 # Builds, signs and notarizes the desktop app, then uploads it to a draft GitHub release.
-# Push a tag such as app-v0.1.3 that matches packages/app/package.json, then publish the draft.
+# `npm run release:patch -- homfy` in the root repository pushes a tag such as app-v0.1.10 that
+# matches packages/app and packages/core, then publish the draft.
 name: Release app
 
 on:
@@ -20,11 +21,16 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Check the tag matches the app version
+      - name: Check the tag matches the app and core versions
         run: |
           version=$(node -p 'require("./packages/app/package.json").version')
+          core=$(node -p 'require("./packages/core/package.json").version')
           if [ "$GITHUB_REF_NAME" != "app-v$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match packages/app version $version"
+            exit 1
+          fi
+          if [ "$core" != "$version" ]; then
+            echo "::error::packages/core version $core doesn't match packages/app version $version"
             exit 1
           fi
 

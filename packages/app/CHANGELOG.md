@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The app and its bundled core share one version number and release together.
+
 ## [0.1.9] - 2026-12-18
 
 ### Added
