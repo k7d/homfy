@@ -22,4 +22,4 @@ npm workspaces link the app to the local core, so the app always builds and ship
 
 ## Releases
 
-The core and the app release in lockstep with one version number, so Desktop 0.1.10 ships core 0.1.10. One release publishes the core to npm as `homfy` and builds the app as a GitHub release of this repository, tagged `app-v<version>`. The app's updater follows the release GitHub marks as Latest, so only app versions become GitHub releases, and the core has no GitHub release of its own.
+The core and the app release in lockstep with one version number, so Desktop 0.1.10 ships core 0.1.10. One tag, `app-v<version>`, starts the Release app workflow, which builds the app as a GitHub release of this repository and then publishes the core to npm as `homfy` with npm trusted publishing. The app's updater follows the release GitHub marks as Latest, so only app versions become GitHub releases, and the core has no GitHub release of its own.

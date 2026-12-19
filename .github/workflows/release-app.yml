@@ -1,6 +1,6 @@
-# Builds, signs and notarizes the desktop app, then uploads it to a draft GitHub release.
-# `npm run release:patch -- homfy` in the root repository pushes a tag such as app-v0.1.10 that
-# matches packages/app and packages/core, then publish the draft.
+# Builds, signs and notarizes the desktop app, uploads it to a draft GitHub release, then publishes
+# the core to npm. `npm run release:patch -- homfy` in the root repository pushes a tag such as
+# app-v0.1.10 that matches packages/app and packages/core; afterwards, publish the draft.
 name: Release app
 
 on:
@@ -68,3 +68,28 @@ jobs:
       - name: Remove the App Store Connect key
         if: always()
         run: rm -f "$RUNNER_TEMP/apple-api-key.p8"
+
+  # Publishes the core with npm trusted publishing, so no npm token is stored. Runs after the app
+  # builds, because an npm version can't be reused if the app has to be rebuilt under a moved tag.
+  npm:
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Trusted publishing needs npm 11.5.1 or newer, which Node 24 bundles.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: npm ci
+
+      - run: npm run build --workspace homfy
+
+      - run: npm test --workspace homfy
+
+      - run: npm publish --workspace homfy --access public

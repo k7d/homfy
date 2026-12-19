@@ -30,7 +30,7 @@ npm run start:app
 
 ## Releases
 
-The app and the core release together with one version. Run `npm run release:patch -- homfy` in the root repository. It bumps both packages, publishes the core to npm, and pushes a matching tag, such as `app-v0.1.10`, to this repository. The Release app workflow checks that both versions match the tag, then builds, signs and notarizes the app on a GitHub macOS runner and uploads it to a draft release. Publish the draft to make the update available. The workflow needs these repository secrets: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (the contents of the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+The app and the core release together with one version. Run `npm run release:patch -- homfy` in the root repository. It bumps both packages and pushes a matching tag, such as `app-v0.1.10`, to this repository. The Release app workflow checks that both versions match the tag, builds, signs and notarizes the app on a GitHub macOS runner, and uploads it to a draft release. Then it publishes the core to npm. Publish the draft to make the update available. The workflow needs these repository secrets: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (the contents of the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
 
 To build locally, `npm run dist` builds a DMG and a zip for Apple silicon and Intel in `release/`. `npm run release` also publishes them, with the `latest-mac.yml` update manifest, to a GitHub release of `k7d/homfy` tagged `app-v<version>`; set `GH_TOKEN`. Versions 0.1.0 to 0.1.2 check `k7d/homfy-app` for updates instead.
 

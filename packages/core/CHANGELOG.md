@@ -32,6 +32,7 @@
 
 - Without users, the HTTP API rejects every client on another machine, not only browsers. Add a user to use Homfy from other machines.
 - The core now shares its version with the desktop app and releases together with it, so this release jumps from 0.1.2 to the app's next version.
+- Published from GitHub Actions with npm trusted publishing, with provenance linking each version to its source in `k7d/homfy`.
 
 ### Fixed
 

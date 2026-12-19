@@ -8,6 +8,11 @@
     "smart-home"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/k7d/homfy.git",
+    "directory": "packages/core"
+  },
   "bin": {
     "homfy": "./dist/cli/main.js"
   },
