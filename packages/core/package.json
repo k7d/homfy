@@ -1,6 +1,6 @@
 {
   "name": "homfy",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Scriptable home automation server with fully typed object scheme",
   "keywords": [
     "home-automation",

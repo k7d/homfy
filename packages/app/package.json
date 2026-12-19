@@ -1,6 +1,6 @@
 {
   "name": "homfy-app",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "description": "Desktop app for Homfy: runs a local server or connects to one, from the menu bar or Dock",
   "license": "MIT",
@@ -17,7 +17,7 @@
   "dependencies": {
     "bonjour-service": "^1.4.4",
     "electron-updater": "^6.8.11",
-    "homfy": "0.1.10"
+    "homfy": "0.1.11"
   },
   "devDependencies": {
     "electron": "45.7.0",
