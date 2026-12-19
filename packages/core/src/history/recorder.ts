@@ -61,6 +61,7 @@ export interface HistorySeries {
 export type RecorderMessage =
   | { kind: "changes"; changes: RecordedChange[] }
   | { kind: "query"; id: number; query: HistoryQuery; names: Record<string, string> }
+  | { kind: "purge"; id: number; pluginId: string }
   | { kind: "stop" };
 
 export type RecorderReply = { id: number; series: HistorySeries[] } | { id: number; error: string };
@@ -68,6 +69,8 @@ export type RecorderReply = { id: number; series: HistorySeries[] } | { id: numb
 export interface HistoryRecorder {
   /** Read recorded changes, including any not yet flushed. */
   query(query: HistoryQuery): Promise<HistorySeries[]>;
+  /** Delete everything a plugin recorded, including changes not yet flushed. */
+  purge(pluginId: string): Promise<void>;
   /** Flush pending changes, then close the database. */
   stop(): Promise<void>;
 }
@@ -156,7 +159,7 @@ export const createHistoryRecorder = (
   flushTimer.unref();
   eventBus.on(listener);
 
-  // Queries run in the worker, after any writes queued before them, so they never block the server.
+  // Queries and purges run in the worker, after any writes queued before them, so they never block the server.
   let nextQueryId = 0;
   const queries = new Map<number, { resolve: (s: HistorySeries[]) => void; reject: (e: Error) => void }>();
   worker.on("message", (reply: RecorderReply) => {
@@ -172,18 +175,25 @@ export const createHistoryRecorder = (
     queries.clear();
   });
 
+  const request = (message: (id: number) => RecorderMessage): Promise<HistorySeries[]> => {
+    if (stopped) return Promise.reject(new Error("History recorder stopped"));
+    flush();
+    const id = nextQueryId++;
+    return new Promise((resolveQuery, rejectQuery) => {
+      queries.set(id, { resolve: resolveQuery, reject: rejectQuery });
+      worker.postMessage(message(id));
+    });
+  };
+
   return {
     query(query) {
-      if (stopped) return Promise.reject(new Error("History recorder stopped"));
-      flush();
       // Match series by current object names, so a renamed object is found under its new name.
       const names: Record<string, string> = {};
       for (const obj of registry.getAllObjects()) names[`${obj.pluginId}\0${obj.objectId}`] = obj.name;
-      const id = nextQueryId++;
-      return new Promise((resolveQuery, rejectQuery) => {
-        queries.set(id, { resolve: resolveQuery, reject: rejectQuery });
-        worker.postMessage({ kind: "query", id, query, names } satisfies RecorderMessage);
-      });
+      return request((id) => ({ kind: "query", id, query, names }));
+    },
+    async purge(pluginId) {
+      await request((id) => ({ kind: "purge", id, pluginId }));
     },
     async stop() {
       if (stopped) return;

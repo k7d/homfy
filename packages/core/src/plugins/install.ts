@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // ── Types ───────────────────────────────────────────────────
 
@@ -271,15 +271,24 @@ async function installGit(targetDir: string, source: GitSource): Promise<void> {
 
 // ── Uninstall ───────────────────────────────────────────────
 
-export async function uninstall(pluginDir: string, name: string): Promise<void> {
+export interface UninstallOptions {
+  /**
+   * Also delete the plugin's config and cached devices in `config/<name>` next to the plugins directory,
+   * and succeed when the plugin's files are already gone, so data left by an earlier uninstall can go too.
+   */
+  purge?: boolean;
+}
+
+export async function uninstall(pluginDir: string, name: string, opts: UninstallOptions = {}): Promise<void> {
   checkPluginName(name);
   const targetDir = join(pluginDir, name);
 
-  if (!existsSync(targetDir)) {
+  if (!existsSync(targetDir) && !opts.purge) {
     throw new Error(`Plugin "${name}" not found in ${pluginDir}`);
   }
 
   rmSync(targetDir, { recursive: true, force: true });
+  if (opts.purge) rmSync(join(dirname(pluginDir), "config", name), { recursive: true, force: true });
 }
 
 // ── Update ──────────────────────────────────────────────────

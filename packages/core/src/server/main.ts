@@ -4,6 +4,7 @@ import { createEventBus } from "../core/events.js";
 import { createObjectRegistry } from "../core/registry.js";
 import { ensureDirs, loadSettings } from "../core/settings.js";
 import { createAuth } from "../core/users.js";
+import { purgeHistoryFile } from "../history/purge.js";
 import { createHistoryRecorder } from "../history/recorder.js";
 import { createPluginManager } from "../plugins/plugin-manager.js";
 import { createScriptManager } from "../scripts/script-manager.js";
@@ -49,6 +50,8 @@ export const serve = async (opts: ServeOptions) => {
   const server = createHttpServer(registry, pluginManager, eventBus, {
     mcp: settings.mcp.enabled,
     history: recorder,
+    // With history off, no recorder holds the database, so purge it directly.
+    purgeHistory: async (id) => (recorder ? recorder.purge(id) : purgeHistoryFile(join(baseDir, "history.db"), id)),
     auth,
   });
   const bound = await server.listen(settings.server.host, settings.server.port);

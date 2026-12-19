@@ -6,7 +6,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { writeClientSettings } from "../core/settings.js";
-import type { InstalledPlugin, InstallOptions, UpdateResult } from "../plugins/install.js";
+import type { InstalledPlugin, InstallOptions, UninstallOptions, UpdateResult } from "../plugins/install.js";
 import { black, blue, gray, green, lightGray, orange, purple, red } from "./color.js";
 
 // ── HTTP client for CLI → Server communication ──────────────
@@ -235,8 +235,8 @@ export const reloadPlugins = async (opts: ClientOptions, ids: string[] = []) => 
 export const installPlugin = (opts: ClientOptions, source: string, installOpts: InstallOptions) =>
   rpc(opts, "plugins.install", { source, ...installOpts }) as Promise<InstalledPlugin>;
 
-export const uninstallPlugin = async (opts: ClientOptions, name: string) => {
-  await rpc(opts, "plugins.uninstall", { name });
+export const uninstallPlugin = async (opts: ClientOptions, name: string, uninstallOpts: UninstallOptions) => {
+  await rpc(opts, "plugins.uninstall", { name, ...uninstallOpts });
 };
 
 export const updatePlugins = (opts: ClientOptions, name?: string) =>
@@ -251,9 +251,9 @@ export const printInstalled = (opts: ClientOptions, p: InstalledPlugin) => {
   console.log(`  ${gray(p.path)}`);
 };
 
-export const printUninstalled = (opts: ClientOptions, name: string) => {
+export const printUninstalled = (opts: ClientOptions, name: string, purged = false) => {
   if (opts.json) console.log(JSON.stringify({ name, removed: true }));
-  else console.log(`${green("✓")} Removed plugin ${black(name)}`);
+  else console.log(`${green("✓")} Removed plugin ${black(name)}${purged ? " with its config and history" : ""}`);
 };
 
 export const printUpdated = (opts: ClientOptions, result: UpdateResult) => {

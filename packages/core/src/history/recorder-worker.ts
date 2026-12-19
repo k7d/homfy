@@ -4,6 +4,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { matchesFilter } from "../core/filter.js";
 import type { PropertyStatistics } from "../core/types.js";
+import { deletePluginHistory } from "./purge.js";
 import type { HistoryQuery, HistorySeries, RecorderMessage, RecorderReply } from "./recorder.js";
 
 const { dbPath, rawRetentionDays, fiveMinuteRetentionDays } = workerData as {
@@ -343,6 +344,16 @@ parentPort!.on("message", (msg: RecorderMessage) => {
     let reply: RecorderReply;
     try {
       reply = { id: msg.id, series: query(msg.query, msg.names) };
+    } catch (err) {
+      reply = { id: msg.id, error: (err as Error).message };
+    }
+    parentPort!.postMessage(reply);
+  } else if (msg.kind === "purge") {
+    let reply: RecorderReply;
+    try {
+      deletePluginHistory(db, msg.pluginId);
+      for (const key of seriesCache.keys()) if (key.startsWith(`${msg.pluginId}\0`)) seriesCache.delete(key);
+      reply = { id: msg.id, series: [] };
     } catch (err) {
       reply = { id: msg.id, error: (err as Error).message };
     }

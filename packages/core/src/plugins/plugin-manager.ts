@@ -7,7 +7,15 @@ import { type ConfigProperty, flattenConfig } from "../core/config-props.js";
 import { generateUniqueName } from "../core/names.js";
 import type { ObjectRegistry } from "../core/registry.js";
 import { generateSchemaFiles } from "../core/schema-gen.js";
-import { type InstalledPlugin, type InstallOptions, install, uninstall, type UpdateResult, update } from "./install.js";
+import {
+  type InstalledPlugin,
+  type InstallOptions,
+  install,
+  uninstall,
+  type UninstallOptions,
+  type UpdateResult,
+  update,
+} from "./install.js";
 import type {
   MainToWorkerMessage,
   PluginInfo,
@@ -27,8 +35,8 @@ export interface PluginManager {
   rescan(restart?: readonly string[]): Promise<readonly PluginInfo[]>;
   /** Install a plugin from npm or git into the plugins directory and start it. */
   install(source: string, opts?: InstallOptions): Promise<InstalledPlugin>;
-  /** Remove a plugin from the plugins directory and unload it. */
-  uninstall(name: string): Promise<void>;
+  /** Remove a plugin from the plugins directory and unload it. `purge` also deletes its config and devices. */
+  uninstall(name: string, opts?: UninstallOptions): Promise<void>;
   /** Update one installed plugin, or all of them, and restart the updated ones. */
   update(name?: string): Promise<UpdateResult>;
   stopAll(): Promise<void>;
@@ -609,10 +617,17 @@ export const createPluginManager = (registry: ObjectRegistry, baseDir: string): 
         }
       }),
 
-    uninstall: (name) =>
+    uninstall: (name, opts) =>
       serial(async () => {
-        await uninstall(requirePluginDir(), name);
-        await rescanNow();
+        // Stop the plugin first, so it can't save its config again while it shuts down.
+        await unloadPlugin(name);
+        try {
+          await uninstall(requirePluginDir(), name, opts);
+        } finally {
+          await rescanNow();
+        }
+        // Otherwise a reinstall would get back the values its objects had, such as deleted config.
+        if (opts?.purge) registry.forgetValues(name);
       }),
 
     update: (name) =>

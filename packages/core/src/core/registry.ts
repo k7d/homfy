@@ -39,6 +39,8 @@ export interface ObjectRegistry {
   registerObject(pluginId: string, objectId: string, meta: ObjectMeta, name: string): void;
   removeObject(pluginId: string, objectId: string): void;
   removeAllObjects(pluginId: string): void;
+  /** Drop the values kept from a plugin's removed objects, so registering them again starts from defaults. */
+  forgetValues(pluginId: string): void;
 
   defineProperty(pluginId: string, objectId: string, name: string, def: PropertyDef): void;
   defineEvent(pluginId: string, objectId: string, name: string, def: EventDef): void;
@@ -144,6 +146,10 @@ export const createObjectRegistry = (eventBus?: EventBus): ObjectRegistry => {
           emitChanged(obj, "removed");
         }
       }
+    },
+
+    forgetValues(pluginId) {
+      for (const k of stash.keys()) if (k.startsWith(`${pluginId}.`)) stash.delete(k);
     },
 
     defineProperty(pluginId, objectId, name, def) {

@@ -119,4 +119,40 @@ describe("history recorder", () => {
     expect(brightness.map((r) => r.value)).toEqual([17, 60, 60, 61]);
     expect(new Set(brightness.map((r) => r.name))).toEqual(new Set(["hallLamp"]));
   });
+
+  it("purges one plugin's changes and buckets, and records it afresh afterwards", async () => {
+    registry.registerObject("other", "fan", { name: "Fan" }, "fan");
+    registry.defineProperty("other", "fan", "speed", { type: "integer", writable: true, value: 3 });
+    let recorder = createHistoryRecorder(home, defaults, registry, bus);
+    const hoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    for (const [pluginId, objectId, objectName, property] of [
+      ["mock", "lamp", "kitchenLamp", "brightness"],
+      ["other", "fan", "fan", "speed"],
+    ]) {
+      const change = { pluginId, objectId, objectName, property, oldValue: 0, newValue: 1, timestamp: hoursAgo };
+      bus.emit({ type: "property_changed", source: "object", ...change });
+    }
+    await recorder.stop();
+    // The restart rolls the 3-hour-old changes up into buckets.
+    recorder = createHistoryRecorder(home, defaults, registry, bus);
+    registry.setProperty("mock", "lamp", "brightness", 50); // not flushed yet
+    await recorder.purge("mock");
+    registry.setProperty("mock", "lamp", "brightness", 51);
+    await recorder.stop();
+
+    const db = new DatabaseSync(join(home, "history.db"), { readOnly: true });
+    const buckets = db
+      .prepare("SELECT DISTINCT s.plugin_id AS plugin FROM stats_1h b JOIN series s ON s.id = b.series_id")
+      .all();
+    const orphans = db.prepare("SELECT count(*) AS n FROM raw WHERE series_id NOT IN (SELECT id FROM series)").get();
+    db.close();
+    expect(buckets).toEqual([{ plugin: "other" }]);
+    expect(orphans).toEqual({ n: 0 });
+    expect(
+      rows()
+        .filter((r) => r.series.startsWith("mock."))
+        .map((r) => r.value),
+    ).toEqual([51]);
+    expect(rows().some((r) => r.series === "other.fan.speed")).toBe(true);
+  });
 });

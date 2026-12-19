@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { install, parseSource, uninstall, update } from "../../src/plugins/install.js";
 
@@ -163,6 +163,24 @@ describe("install", () => {
 
   it("uninstall errors for non-existent plugin", async () => {
     await expect(uninstall(pluginDir, "nonexistent")).rejects.toThrow(/not found/);
+  });
+
+  it("uninstall keeps config unless purging, which also cleans up after an earlier uninstall", async () => {
+    const configDir = join(tempDir, "config", "my-plugin");
+    const otherConfig = join(tempDir, "config", "my-plugin-2", "device.json");
+    mkdirSync(join(pluginDir, "my-plugin"), { recursive: true });
+    mkdirSync(dirname(otherConfig), { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "device.json"), "{}");
+    writeFileSync(otherConfig, "{}");
+
+    await uninstall(pluginDir, "my-plugin");
+    expect(existsSync(configDir)).toBe(true);
+
+    await uninstall(pluginDir, "my-plugin", { purge: true });
+    expect(existsSync(configDir)).toBe(false);
+    expect(existsSync(otherConfig)).toBe(true);
+    await expect(uninstall(pluginDir, "..", { purge: true })).rejects.toThrow(/Invalid plugin name/);
   });
 
   it("update errors for plugin without source metadata", async () => {

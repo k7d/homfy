@@ -4,7 +4,7 @@ process.title = "homfy";
 
 import { createRequire } from "node:module";
 import { Command } from "commander";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { getHomfyDir, readDesktopSession, readSettings } from "../core/settings.js";
 import { serve } from "../server/main.js";
 import { setColorEnabled } from "./color.js";
@@ -33,6 +33,7 @@ import {
   type HistoryOptions,
   type WatchOptions,
 } from "./commands.js";
+import { purgeHistoryFile } from "../history/purge.js";
 import { install, uninstall, update } from "../plugins/install.js";
 import {
   readPassword,
@@ -275,12 +276,17 @@ program
 program
   .command("uninstall <name>")
   .description("Remove an installed plugin from the server's machine")
-  .action(async (name: string) => {
+  .option("--purge", "Also delete the plugin's config, devices and recorded history")
+  .action(async (name: string, cmdOpts: { purge?: boolean }) => {
+    const uninstallOpts = { purge: cmdOpts.purge === true };
     await onServerOrLocally(
-      (opts) => uninstallPlugin(opts, name),
-      (dir) => uninstall(dir, name),
+      (opts) => uninstallPlugin(opts, name, uninstallOpts),
+      async (dir) => {
+        await uninstall(dir, name, uninstallOpts);
+        if (uninstallOpts.purge) purgeHistoryFile(join(dirname(dir), "history.db"), name);
+      },
     );
-    printUninstalled(await resolveClientOpts(), name);
+    printUninstalled(await resolveClientOpts(), name, uninstallOpts.purge);
   });
 
 program

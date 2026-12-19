@@ -67,7 +67,7 @@ export default function (plugin: PluginAPI) {
 
 The `name` given to `registerObject` is the object's display name. Call `light.setDisplayName(name)` when the device reports a new name. Register `light.onDisplayNameSet(async (name) => { ... })` to let admins rename the device from Homfy: write the name to the device and throw if that fails. Homfy then shows the new name.
 
-Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. The plugin is named after its package or repository without a `homfy-`, `homfy_` or `homfy` prefix, so `homfy-hue` becomes `hue`; `--name` picks another name. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
+Install plugins from npm or git with `homfy install <source>`, and remove them with `homfy uninstall <name>`. Uninstalling keeps the plugin's config, devices and recorded history, so a reinstall picks them up again; `--purge` deletes them too, and also works after a plain uninstall. The plugin is named after its package or repository without a `homfy-`, `homfy_` or `homfy` prefix, so `homfy-hue` becomes `hue`; `--name` picks another name. These commands run on the server's machine, so with `--host` they manage a Homfy on another machine; that needs an admin, and browsers can't use them. Without a running local server, they change the local plugins folder. A running server loads, restarts or unloads the plugin right away, and reloads a plugin when its entry file changes. After adding or removing plugin files by hand, run `homfy plugins reload`.
 
 ## Writing a script
 
@@ -173,7 +173,7 @@ All endpoints are `POST` with JSON bodies, RPC-style:
 | `plugins.list`           | List loaded plugins                                                     |
 | `plugins.reload`         | Load added plugins, unload removed ones (admin)                         |
 | `plugins.install`        | Install a plugin from npm or git (admin)                                |
-| `plugins.uninstall`      | Remove an installed plugin (admin)                                      |
+| `plugins.uninstall`      | Remove an installed plugin, with its data when `purge` is true (admin)  |
 | `plugins.update`         | Update one installed plugin, or all (admin)                             |
 | `objects.list`           | List all objects with properties                                        |
 | `objects.get`            | Get a single object                                                     |

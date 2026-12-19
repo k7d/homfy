@@ -190,9 +190,15 @@ export const createHttpServer = (
   registry: ObjectRegistry,
   pluginManager: PluginManager,
   eventBus: EventBus,
-  options: { mcp?: boolean; history?: HistoryRecorder; auth?: Auth } = {},
+  options: {
+    mcp?: boolean;
+    history?: HistoryRecorder;
+    /** Delete a plugin's recorded history, for `plugins.uninstall` with `purge`. */
+    purgeHistory?: (pluginId: string) => Promise<void>;
+    auth?: Auth;
+  } = {},
 ): HomfyServer => {
-  const { history, auth } = options;
+  const { history, purgeHistory, auth } = options;
   const app = new Hono<Env>();
 
   app.onError(errorHandler());
@@ -334,9 +340,12 @@ export const createHttpServer = (
 
   app.post("/api/plugins.uninstall", async (c) => {
     requirePluginAdmin(c, "uninstall plugins");
-    const { name } = await c.req.json<{ name?: unknown }>().catch(() => ({}) as Record<string, undefined>);
+    const { name, purge } = await c.req
+      .json<{ name?: unknown; purge?: unknown }>()
+      .catch(() => ({}) as Record<string, undefined>);
     if (typeof name !== "string" || !name) throw new HTTPException(400, { message: "Missing name" });
-    await pluginChange(() => pluginManager.uninstall(name));
+    await pluginChange(() => pluginManager.uninstall(name, { purge: purge === true }));
+    if (purge === true) await purgeHistory?.(name);
     return c.json({ name, removed: true });
   });
 
