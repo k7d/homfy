@@ -9,11 +9,11 @@ import {
   ipcMain,
   Menu,
   nativeImage,
-  nativeTheme,
   shell,
   Tray,
   type IpcMainInvokeEvent,
 } from "electron";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { installCommandLineTool } from "./command-line.js";
 import { loadConfig, parseRemoteUrl, saveConfig, type ShellConfig } from "./config.js";
@@ -25,6 +25,11 @@ import { createUpdater, type Updater } from "./updater.js";
 const STATIC_DIR = join(import.meta.dirname, "static");
 const PRELOAD = join(import.meta.dirname, "preload.cjs");
 const isMac = process.platform === "darwin";
+// A waiting update turns the logo's dot orange. macOS colors the template icon from the wallpaper as well as the
+// appearance, which Electron can't detect, so native code draws the dot over the icon instead.
+const menuBar: { setMenuBarDot(visible: boolean): void } | undefined = isMac
+  ? createRequire(import.meta.url)("../native/build/Release/menu_bar.node")
+  : undefined;
 
 let config: ShellConfig;
 let server: LocalServer | undefined;
@@ -186,11 +191,6 @@ const openSettings = () => {
 
 const trayIcon = () => {
   if (!isMac) return nativeImage.createFromPath(join(STATIC_DIR, "tray.png"));
-  // A template image can't keep the dot's color, so a waiting update picks the variant for the menu bar's appearance.
-  if (updater?.ready)
-    return nativeImage.createFromPath(
-      join(STATIC_DIR, nativeTheme.shouldUseDarkColors ? "trayUpdateDark.png" : "trayUpdate.png"),
-    );
   const icon = nativeImage.createFromPath(join(STATIC_DIR, "trayTemplate.png"));
   icon.setTemplateImage(true);
   return icon;
@@ -205,6 +205,7 @@ const updateMenuItem = () =>
 function updateTray() {
   if (!tray) return;
   tray.setImage(trayIcon());
+  menuBar?.setMenuBarDot(Boolean(updater?.ready));
   const state = server?.state;
   const statusLabel =
     config.mode === "remote"
@@ -387,7 +388,6 @@ if (!app.requestSingleInstanceLock()) {
       updateTray();
       applyAppMenu();
     });
-    nativeTheme.on("updated", updateTray);
     registerIpc();
     applyAppMenu();
     applyDisplay();

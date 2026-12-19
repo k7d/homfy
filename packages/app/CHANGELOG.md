@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The menu bar icon matches the other icons while an update waits. It used to follow Light or Dark mode, so it turned black on a menu bar showing white icons, such as over a dark wallpaper. The update dot stays orange.
+
 ## [0.1.10] - 2026-12-19
 
 ### Changed
